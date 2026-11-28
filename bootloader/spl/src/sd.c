@@ -33,10 +33,10 @@
  * Source: SD Physical Layer Simplified Specification (sdcard.org), command table in docs/bootloader_plan.md section 5
  */
 
-#include "../include/sd.h"
-#include "../include/smhc.h"
-#include "../include/timer.h"
-#include "../include/uart.h"
+#include "sd.h"
+#include "smhc.h"
+#include "timer.h"
+#include "uart.h"
 #include <stdint.h>
 
 /* OCR = Operation Conditions Register of the card, 32 bits

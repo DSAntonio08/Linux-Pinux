@@ -19,17 +19,15 @@
  *   multi-sector test passed on the board (2026-11-24), seen via the LED
  *   whole UART output seen (2026-11-25, logic analyzer on PG6 + sigrok-cli): every step prints its OK line,
  *     from dram_init's "ZQ value" to "multi-sector test OK: 1024 sectors". Fail messages not seen yet (nothing failed)
- *   LED: blinks every 100 ms = DRAM + SD init + SD test + multi-sector test OK, dark = something failed (UART will say what)
+ *   LED: not used by the SPL anymore (only PG13 set as output), stage 2 blinks it. Failures show on the UART only
  */
 
-#include "../include/clock.h"
-#include "../include/dram.h"
-#include "../include/gpio.h"
-#include "../include/io.h"
-#include "../include/sd.h"
-#include "../include/t113_regs.h"
-#include "../include/timer.h"
-#include "../include/uart.h"
+#include "clock.h"
+#include "dram.h"
+#include "io.h"
+#include "sd.h"
+#include "t113_regs.h"
+#include "uart.h"
 
 static void dump_clock_state(void);
 static int multi_sector_test(void);
@@ -41,18 +39,14 @@ int main(void) {
     uart_init(); // everything UART except clock
     // dump_clock_state();
 
-    gpio_set_func(PORT_G, 13, 1); // PG13 -> output
-
     if (dram_init() != 0) {
         uart_puts("DRAM init failed: stopping\r\n");
-        gpio_write(PORT_G, 13, 0);
         return 1;
     }
     uart_puts("DRAM init OK\r\n");
 
     if (sd_init() != 0) {
         uart_puts("SD init failed: stopping\r\n");
-        gpio_write(PORT_G, 13, 0);
         return 1;
     }
     uart_puts("SD init OK\r\n");
@@ -71,20 +65,17 @@ int main(void) {
      */
     if (sd_read_blocks(16, 1, buf) != 0) {
         uart_puts("SD test failed: could not read sector 16\r\n");
-        gpio_write(PORT_G, 13, 0);
         return 1;
     }
 
     if (buf[1] != 0x4E4F4765) {
         uart_puts("SD test failed: sector 16, bytes 4-7 are not \"eGON\"\r\n");
-        gpio_write(PORT_G, 13, 0);
         return 1;
     }
     uart_puts("SD test: \"eGON\" found\r\n");
 
     if (buf[2] != 0x3054422E) {
         uart_puts("SD test failed: sector 16, bytes 8-11 are not \".BT0\"\r\n");
-        gpio_write(PORT_G, 13, 0);
         return 1;
     }
     uart_puts("SD test OK: sector 16 holds the SPL header \"eGON.BT0\"\r\n");
@@ -92,15 +83,6 @@ int main(void) {
     if (multi_sector_test() != 0) {
         uart_puts("SD test failed: multi sector read wasn't succesful\r\n");
         return 1;
-    }
-
-    // Works, uart tested - could delete
-    while (1) {
-        // uart_puts("Hello World\r\n");
-        gpio_write(PORT_G, 13, 1); // PG13 high (3V3), LED on
-        timer_udelay(100000);
-        gpio_write(PORT_G, 13, 0); // PG13 low (0V), LED off
-        timer_udelay(100000);
     }
 
     return 0;
@@ -158,7 +140,6 @@ static int multi_sector_test(void) {
     uart_puts("reading 1024 sectors...\r\n");
     if (sd_read_blocks(2048, 1024, dram) != 0) {
         uart_puts("multi-sector test failed: could not read\r\n");
-        gpio_write(PORT_G, 13, 0);
         return 1;
     }
 
@@ -177,7 +158,6 @@ static int multi_sector_test(void) {
                 uart_puts(", expected 0x");
                 uart_puthex32(expected);
                 uart_puts("\r\n");
-                gpio_write(PORT_G, 13, 0);
                 return 1;
             }
         }

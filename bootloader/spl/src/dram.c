@@ -17,13 +17,13 @@
  *   chip id efuse 0x6000, "DRAM: simple test SUCCESS!"
  */
 
-#include "../include/dram.h"
-#include "../include/clock.h"
-#include "../include/dram_regs.h"
-#include "../include/io.h"
-#include "../include/t113_regs.h"
-#include "../include/timer.h"
-#include "../include/uart.h"
+#include "dram.h"
+#include "clock.h"
+#include "dram_regs.h"
+#include "io.h"
+#include "t113_regs.h"
+#include "timer.h"
+#include "uart.h"
 #include <stdint.h>
 
 #define DIV_ROUND_UP(a, b) (((a) + (b) - 1) / (b))

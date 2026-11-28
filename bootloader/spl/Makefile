@@ -1,8 +1,15 @@
-CROSS = arm-none-eabi-
-CFLAGS = -mcpu=cortex-a7 -marm -mfloat-abi=soft -ffreestanding -nostdlib -Os -Wall -Wextra -Iinclude -MMD -MP
-OBJ_FILES = build/start.o build/uart.o build/timer.o build/clock.o build/main.o build/dram.o build/smhc.o build/sd.o
-OBJCPY_FLAGS = -O binary
-HOSTFLAGS = -Wall -Wextra -g -fsanitize=address,undefined
+# Makefile - builds the SPL (stage 1): build/spl.elf -> build/spl.bin -> build/spl-boot.bin
+#
+# spl-boot.bin = spl.bin + eGON checksum + padding to 512 bytes, done by ../../tools/mkboot0 (also built here, for the host)
+# Flash: sudo dd if=build/spl-boot.bin of=/dev/<sd-card> bs=1024 seek=8
+# Works on its own (make in spl/) and is also called by ../Makefile, which builds both stages.
+# Shared settings (CROSS, CFLAGS, ...) come from ../config.mk, only the include paths are added here.
+# Drivers used by both stages (uart, timer, clock, io, gpio, t113_regs) are in ../common/, compiled into build/common/.
+
+include ../config.mk
+
+CFLAGS += -Iinclude -I../common/include
+OBJ_FILES = build/start.o build/common/uart.o build/common/timer.o build/common/clock.o build/main.o build/dram.o build/smhc.o build/sd.o
 .PHONY: all clean
 .DELETE_ON_ERROR:
 
@@ -11,13 +18,16 @@ all: build/spl-boot.bin | build
 clean:
 	rm -rf build
 
-build:
-	mkdir -p build
+build build/common:
+	mkdir -p $@
 
 build/%.o: src/%.c | build
 	$(CROSS)gcc $(CFLAGS) -c $< -o $@
 
 build/%.o: src/%.S | build
+	$(CROSS)gcc $(CFLAGS) -c $< -o $@
+
+build/common/%.o: ../common/src/%.c | build/common
 	$(CROSS)gcc $(CFLAGS) -c $< -o $@
 
 build/spl.elf: $(OBJ_FILES) src/linker.ld | build

@@ -42,11 +42,11 @@
  * Error messages not seen yet (nothing failed so far)
  */
 
-#include "../include/smhc.h"
-#include "../include/clock.h"
-#include "../include/gpio.h"
-#include "../include/timer.h"
-#include "../include/uart.h"
+#include "smhc.h"
+#include "clock.h"
+#include "gpio.h"
+#include "timer.h"
+#include "uart.h"
 #include <stdint.h>
 
 // this struct is needed for the next struct

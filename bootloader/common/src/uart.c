@@ -1,5 +1,5 @@
 /*
- * uart.c - UART1 serial output driver, used for all debug messages of the SPL
+ * uart.c - UART1 serial output driver, used for all debug messages of both stages (the SPL sets it up, stage 2 just uses it)
  *
  * Runs on the board, freestanding (no libc!), called from main.c and the other drivers
  *
@@ -22,10 +22,10 @@
  *   start it first, then reset the board
  */
 
-#include "../include/uart.h"
-#include "../include/clock.h"
-#include "../include/gpio.h"
-#include "../include/io.h"
+#include "uart.h"
+#include "clock.h"
+#include "gpio.h"
+#include "io.h"
 #include <stdint.h>
 
 void uart_init(void) {
