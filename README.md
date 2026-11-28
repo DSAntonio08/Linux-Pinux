@@ -39,24 +39,27 @@ The first milestone, running my own code from microSD and getting a recognizable
 
 ## Code map
 
-![Code map: build on the Mac, Boot ROM, SPL, planned bootloader and Linux](docs/code_map.excalidraw.svg)
+![Code map: build on the PC, Boot ROM, SPL, bootloader skeleton (stage 2) and planned Linux](docs/code_map.excalidraw.svg)
 
-Source: [`docs/code_map.mmd`](docs/code_map.mmd) (Mermaid, imported into Excalidraw), state 2026-11-25.
+Source: [`docs/code_map.mmd`](docs/code_map.mmd) (Mermaid, imported into Excalidraw), state 2026-11-28.
 
 ## Building
 
-The SPL is built with the Arm GNU toolchain (`arm-none-eabi-gcc`):
+Both boot stages are built with the Arm GNU toolchain (`arm-none-eabi-gcc`) and one `make`:
 
 ```
-cd bootloader/spl
+cd bootloader
 make
 ```
 
-This produces `build/spl-boot.bin`. The Boot ROM reads it from the microSD card at an offset of 8 KiB:
+This produces `spl/build/spl-boot.bin` (stage 1, the SPL) and `build/bl-boot.bin` (stage 2, the bootloader). `tools/mkboot0` pads both to whole 512-byte sectors and adds length and checksum. The Boot ROM reads the SPL from the microSD card at an offset of 8 KiB, and the SPL will load the bootloader from 1 MiB:
 
 ```
-sudo dd if=build/spl-boot.bin of=/dev/<sd-card> bs=1024 seek=8
+sudo dd if=spl/build/spl-boot.bin of=/dev/<sd-card> bs=1024 seek=8
+sudo dd if=build/bl-boot.bin of=/dev/<sd-card> bs=1024 seek=1024
 ```
+
+Code shared by both stages (UART, clocks, timer, GPIO) lives in `bootloader/common/`.
 
 ## Planned development
 
