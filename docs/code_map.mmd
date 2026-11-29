@@ -1,7 +1,7 @@
 flowchart TD
 
     %% code_map.mmd - the whole project on one page, made for pasting into Excalidraw (Mermaid import)
-    %% state: 2026-11-28, branch wip/bootloader: shared drivers in bootloader/common, stage 2 skeleton builds (phase F steps 1+2)
+    %% state: 2026-11-29, branch wip/bootloader: shared drivers in bootloader/common, stage 2 skeleton + SPL loader written (phase F steps 1-3), board test open
     %% Excalidraw rules: only box and rounded-box shapes, colors as one "style" line per node
     %% (Excalidraw ignores classDef / class), comments only after the "flowchart" line
 
@@ -49,11 +49,9 @@ flowchart TD
             s1["step 1: UART on<br/>so the board can print text"]
             s3["step 2: DRAM on<br/>128 MB at 0x40000000"]
             s4["step 3: SD card on<br/>ready to read, 25 MHz"]
-            s5["step 4: SD tests, temporary<br/>sector 16 holds eGON.BT0?<br/>1024 sectors into DRAM correct?"]
-            s6("main returns, start.S hangs<br/>the LED belongs to stage 2 now")
-            s7["later step 4: load bootloader<br/>card 1 MiB -> DRAM 0x47000000,<br/>check magic + checksum, jump"]
+            s5["step 4: load_bootloader()<br/>card 1 MiB -> DRAM 0x47000000,<br/>check magic, length, address, checksum<br/>written, not run on the board yet"]
+            s6["step 5: jump to 0x47000000<br/>never comes back<br/>the LED belongs to stage 2"]
             s1 ==> s3 ==> s4 ==> s5 ==> s6
-            s4 -.->|"replaces the tests"| s7
         end
 
         subgraph drivers["drivers: do HOW, talk to the hardware<br/>uart, clock, timer, gpio, io: bootloader/common/, shared with stage 2"]
@@ -73,7 +71,7 @@ flowchart TD
     subgraph bl["4. BOOTLOADER: runs in DRAM at 0x47000000<br/>skeleton written + builds, not run on the board yet"]
         direction TB
         b1["own start.S<br/>OLIVE.BL header, stack, clear .bss, main()<br/>no CPU, clock or DRAM setup, the SPL did that"]
-        bm["main.c now<br/>hello from DRAM, address of main,<br/>LED PG13 blinks every 500 ms"]
+        bm["main.c now<br/>hello from DRAM, address of main,<br/>LED PG13 blinks every 100 ms"]
         b2["sd_init again, same sd.c,<br/>load device tree + zImage<br/>from fixed card sectors into DRAM"]
         b3["CPU timer = 24 MHz,<br/>r0 = 0, r1 = 0xFFFFFFFF, r2 = DTB address,<br/>jump to Linux"]
         b1 ==> bm
@@ -88,6 +86,7 @@ flowchart TD
     power ==> brom
     card -->|"read by"| brom
     brom ==> start ==> s1
+    s6 ==>|"jump"| b1
 
     %% ---------------- WHO CALLS WHOM ----------------
     s1 --> uart
@@ -106,7 +105,6 @@ flowchart TD
     s5 -->|"fails"| fail
 
     %% ---------------- PLANNED ----------------
-    s7 -.->|"jump"| b1
     b3 -.-> linux
 
     %% ---------------- COLORS ----------------
@@ -147,7 +145,6 @@ flowchart TD
 
     %% dashed, planned
     style lg_plan fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
-    style s7 fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
     style b2 fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
     style b3 fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
     style linux fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
