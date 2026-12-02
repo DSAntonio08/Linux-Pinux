@@ -98,7 +98,7 @@ static void dump_clock_state(void) {
  */
 static int load_bootloader(uint32_t *buf) {
 
-    if (sd_read_blocks(2048, 1, buf) != 0) {
+    if (sd_read_blocks(CARD_BL_SECTOR, 1, buf) != 0) {
         uart_puts("loading bootloader failed: could not read sector 2048\r\n");
         return 1;
     }
@@ -108,24 +108,24 @@ static int load_bootloader(uint32_t *buf) {
         return 1;
     }
 
-    if (buf[4] < 32 || buf[4] % 512 != 0 || buf[4] > 512 * 1024) {
+    if (buf[4] < 32 || buf[4] % 512 != 0 || buf[4] > BL_MAX_SIZE) {
         uart_puts("loading bootloader failed: length 0x");
         uart_puthex32(buf[4]);
         uart_puts(" not plausible\r\n");
         return 1;
     }
 
-    if (buf[5] != 0x47000000) {
+    if (buf[5] != BL_LOAD_ADDR) {
         uart_puts("loading bootloader failed: linked for 0x");
         uart_puthex32(buf[5]);
         uart_puts(", expected 0x47000000\r\n");
         return 1;
     }
 
-    uint32_t *bl = (uint32_t *)0x47000000;
+    uint32_t *bl = (uint32_t *)BL_LOAD_ADDR;
 
     // read from sector 2048 on  the SD, sector_count = bytes/sector_size, where to - DRAM
-    if (sd_read_blocks(2048, buf[4] / 512, bl) != 0) {
+    if (sd_read_blocks(CARD_BL_SECTOR, buf[4] / 512, bl) != 0) {
         uart_puts("loading bootloader failed: could not read the image into DRAM\r\n");
         return 1;
     }

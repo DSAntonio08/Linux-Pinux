@@ -1,0 +1,10 @@
+--target=arm-none-eabi
+-mcpu=cortex-a7
+-marm
+-mfloat-abi=soft
+-ffreestanding
+-nostdlib
+-Wall
+-Wextra
+-Iinclude
+-I../common/include

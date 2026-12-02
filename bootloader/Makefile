@@ -8,7 +8,7 @@ include config.mk
 
 CFLAGS += -Iinclude -Icommon/include
 OBJ_FILES = build/start.o build/main.o
-COMMON_OBJ_FILES = build/common/uart.o build/common/clock.o build/common/timer.o
+COMMON_OBJ_FILES = build/common/uart.o build/common/clock.o build/common/timer.o build/common/sd.o build/common/smhc.o
 
 .PHONY: all clean spl
 .DELETE_ON_ERROR:

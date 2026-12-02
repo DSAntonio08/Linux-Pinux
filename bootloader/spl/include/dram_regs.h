@@ -10,9 +10,6 @@
 
 #pragma once
 
-/* ---- DRAM ---- */
-#define DRAM_START 0x40000000u /* start of the DRAM address range */
-
 /* ---- DRAM controller: COM block (MCTL_COM) ---- */
 /* general controller setup: work mode, master access enables, address remap */
 #define MCTL_COM_BASE 0x03102000u

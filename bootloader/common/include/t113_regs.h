@@ -4,6 +4,7 @@
  * Every address is defined in exactly oen header, so if one is wrong I only fix it once
  * DRAM controller registers live in dram_regs.h (only dram.c needs them) 
  * Source: Allwinner T113-S3 User Manual
+ * Exception: the boot layout at the end (card sectors, load addresses) is my own choice, not from the manual
  */
 
 #pragma once
@@ -46,3 +47,22 @@
 
 /* ---- SMHC (SD/MMC Host Controller) ---- */
 #define SMHC0_BASE 0x04020000u /* SMHC0 = microSD card slot, manual 7.2 */
+
+/* ---- Memory map (manual 3.1 Memory Mapping, p.34) ---- */
+#define DRAM_START 0x40000000u /* start of the DRAM address range */
+
+/* ---- Boot layout: my choice, NOT from the manual (docs/bootloader_plan.md section 4, docs/phase_h.md section 1) ---- */
+/* where each part sits on the card, in 512-byte sectors (no partition table, written with dd) */
+#define CARD_BL_SECTOR 2048u     /* 1 MiB: stage 2 (bl-boot.bin) */
+#define CARD_DTB_SECTOR 3072u    /* 1.5 MiB: olivepi.dtb */
+#define CARD_ZIMAGE_SECTOR 4096u /* 2 MiB: zImage */
+
+/* how big each part may be = its space on the card, up to the next part */
+#define BL_MAX_SIZE (512u * 1024u)            /* 1 -> 1.5 MiB */
+#define DTB_MAX_SIZE (512u * 1024u)           /* 1.5 -> 2 MiB */
+#define ZIMAGE_MAX_SIZE (30u * 1024u * 1024u) /* 2 -> 32 MiB */
+
+/* where each part goes in DRAM */
+#define BL_LOAD_ADDR 0x47000000u     /* DRAM + 112 MiB, must match START_ADDRESS in src/linker.ld */
+#define DTB_LOAD_ADDR 0x47F00000u    /* last MiB of DRAM, far away from what the kernel touches early */
+#define ZIMAGE_LOAD_ADDR 0x42000000u /* DRAM + 32 MiB, the kernel unpacks itself to 0x40008000 (booting.rst) */
