@@ -14,8 +14,11 @@
 # make distclean  also deletes the download and the unpacked source (like a fresh clone)
 #
 # Flash: sudo dd if=build/olivepi.dtb of=/dev/<sd-card> bs=1024 seek=1536   (1.5 MiB, stage 2 loads it to 0x47F00000)
-# Needs: curl, sha256sum, tar, dtc (brew install dtc), arm-none-eabi-cpp (comes with the Arm GNU toolchain)
+# Needs: curl, sha256sum, tar, dtc (Mac: brew install dtc, Gentoo: emerge sys-apps/dtc), arm-none-eabi-cpp (comes with the Arm GNU toolchain)
 # The kernel (zImage) must be built from the SAME version, the DTB and the kernel belong together.
+# The kernel itself is NOT built by this Makefile: its config is olivepi_defconfig (sunxi_defconfig + my changes, saved with
+# savedefconfig), the zImage is built by hand on Linux only (macOS can't unpack the full tree), steps in docs/phase_h.md section 6
+# Flash: sudo dd if=build/linux/arch/arm/boot/zImage of=/dev/<sd-card> bs=1024 seek=2048   (2 MiB, stage 2 loads it to 0x42000000)
 #
 # How a rule works:
 #   target: prerequisites | order-only prerequisites

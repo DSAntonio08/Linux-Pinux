@@ -11,8 +11,9 @@
  *   5. read following 'actual' Bootloader into DRAM
  *   6. jump to actual Bootloader
  *
- * 5 + 6 are load_bootloader() (docs/phase_f.md step 3): read the header at sector 2048 (1 MiB), check magic "OLIVE.BL",
- *   length and load address, read the image to 0x47000000, check the checksum, jump. sd_init() runs before it
+ * 5 is load_bootloader() (docs/phase_f.md step 3): read the header at sector 2048 (1 MiB), check magic "OLIVE.BL",
+ *   length and load address, read the image to 0x47000000, check the checksum. sd_init() runs before it
+ * 6 is main(): only after load_bootloader() returned 0, jump to 0x47000000 through a function pointer
  * Every step prints an OK or fail line over UART1, a failing step stops the SPL (main returns 1). The LED is stage 2's
  */
 
@@ -45,12 +46,20 @@ int main(void) {
     }
     uart_puts("SD init OK\r\n");
 
-    if (load_bootloader(buf) == 1) {
+    if (load_bootloader(buf) != 0) {
         uart_puts("loading bootloader failed: stopping\r\n");
         return 1;
     }
 
-    return 0;
+    uart_puts("jumping to 0x47000000\r\n");
+
+    // fptr to stage 2: entry points to BL_LOAD_ADDR (0x47000000), calling it runs stage 2
+    void (*entry)(void) = (void (*)(void))BL_LOAD_ADDR;
+    entry();
+
+    // stage 2 never returns, if it does something went wrong
+    uart_puts("starting bootloader failed: bootloader returned: stopping\r\n");
+    return 1;
 }
 
 /*
@@ -91,10 +100,10 @@ static void dump_clock_state(void) {
 }
 
 /*
- * Loads stage 2 (the bootloader) from the SD card into DRAM and jumps to it (docs/phase_f.md step 3)
+ * Loads stage 2 (the bootloader) from the SD card into DRAM and checks it (docs/phase_f.md step 3)
  * stage 2 sits at 1 MiB = sector 2048: check its header (magic, length, load address), read it to 0x47000000,
- * check the checksum, jump. buf: one sector of scratch space for the header
- * returns 1 if a check fails or stage 2 comes back, on success it never returns
+ * check the checksum. buf: one sector of scratch space for the header
+ * returns 0 if stage 2 is loaded and every check passed, 1 if a read or check fails. The jump is main's job
  */
 static int load_bootloader(uint32_t *buf) {
 
@@ -150,14 +159,6 @@ static int load_bootloader(uint32_t *buf) {
         return 1;
     }
 
-    uart_puts("jumping to 0x47000000\r\n");
-
-    // fptr to stage 2: entry points to bl (0x47000000), calling it runs stage 2
-    void (*entry)(void) = (void (*)(void))bl; 
-    entry();
-
-    // if you returned from stage2 some went wrong
-    uart_puts("loading bootloader failed: bootloader returned\r\n");
-    return 1;
-
+    uart_puts("bootloader loaded, checksum OK\r\n");
+    return 0;
 }

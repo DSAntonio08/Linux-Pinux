@@ -37,11 +37,17 @@ My own SPL (Secondary Program Loader, the first code that runs after the chip's 
 
 The first milestone, running my own code from microSD and getting a recognizable message over UART, is reached.
 
+Written and building, but not tested on the board yet:
+
+- My own second stage (the bootloader), which the SPL loads from the card into DRAM, checks (magic, length, load address, checksum) and starts.
+- The bootloader loads the device tree and the Linux kernel from the card, sets the timer frequency register (CNTFRQ) and starts Linux.
+- A Linux 6.18.66 kernel, built from the mainline source with my own configuration (`kernel/olivepi_defconfig`), and a device tree for the board (`kernel/olivepi.dts`).
+
 ## Code map
 
-![Code map: build on the PC, Boot ROM, SPL, bootloader skeleton (stage 2) and planned Linux](docs/code_map.excalidraw.svg)
+![Code map: build on the PC, Boot ROM, SPL, bootloader (stage 2) and the handoff to Linux](docs/code_map.excalidraw.svg)
 
-Source: [`docs/code_map.mmd`](docs/code_map.mmd) (Mermaid, imported into Excalidraw), state 2026-11-28.
+Source: [`docs/code_map.mmd`](docs/code_map.mmd) (Mermaid, imported into Excalidraw), state 2026-12-04.
 
 ## Building
 
@@ -59,7 +65,17 @@ sudo dd if=spl/build/spl-boot.bin of=/dev/<sd-card> bs=1024 seek=8
 sudo dd if=build/bl-boot.bin of=/dev/<sd-card> bs=1024 seek=1024
 ```
 
-Code shared by both stages (UART, clocks, timer, GPIO) lives in `bootloader/common/`.
+Code shared by both stages (UART, clocks, timer, GPIO, the SD card driver) lives in `bootloader/common/`.
+
+The device tree is built in `kernel/` (needs `dtc`). The first `make` downloads the Linux source from kernel.org and checks its checksum:
+
+```
+cd kernel
+make
+sudo dd if=build/olivepi.dtb of=/dev/<sd-card> bs=1024 seek=1536
+```
+
+The kernel itself is built on Linux with a Linux ARM toolchain from the same source and `kernel/olivepi_defconfig`. The result, `zImage`, goes to 2 MiB on the card (`seek=2048`).
 
 ## Planned development
 

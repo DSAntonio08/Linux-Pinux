@@ -1,7 +1,7 @@
 /*
  * t113_regs.h - all T113-S3 register addresses I use, in ONE place
  *
- * Every address is defined in exactly oen header, so if one is wrong I only fix it once
+ * Every address is defined in exactly one header, so if one is wrong I only fix it once
  * DRAM controller registers live in dram_regs.h (only dram.c needs them) 
  * Source: Allwinner T113-S3 User Manual
  * Exception: the boot layout at the end (card sectors, load addresses) is my own choice, not from the manual

@@ -1,8 +1,9 @@
 flowchart TD
 
     %% code_map.mmd - the whole project on one page, made for pasting into Excalidraw (Mermaid import)
-    %% state: 2026-12-01, branch wip/bootloader: all shared drivers incl. sd/smhc in bootloader/common, stage 2 + SPL loader written (phase F), board test open
-    %% phase H: kernel/olivepi.dts -> olivepi.dtb (kernel/Makefile), stage 2 load_dtb + load_zimage written (2026-12-02), CNTFRQ / jump + zImage still to do
+    %% state: 2026-12-04, branch wip/bootloader: all shared drivers incl. sd/smhc in bootloader/common, phase F + H written, board test open
+    %% phase H: kernel/olivepi.dts -> olivepi.dtb (kernel/Makefile), zImage built from kernel/olivepi_defconfig (Linux PC),
+    %% stage 2 load_dtb + load_zimage + CNTFRQ + jump to Linux written, SPL jump moved into main (2026-12-04)
     %% card sectors + load addresses: #defines in common/include/t113_regs.h
     %% Excalidraw rules: only box and rounded-box shapes, colors as one "style" line per node
     %% (Excalidraw ignores classDef / class), comments only after the "flowchart" line
@@ -28,16 +29,16 @@ flowchart TD
         make["make in bootloader/<br/>builds both stages<br/>-> spl.bin + bl.bin"]
         mkboot0["tools/mkboot0.c<br/>pads to 512 bytes, writes length + checksum<br/>magic says which: eGON.BT0 = SPL, OLIVE.BL = bootloader"]
         kmake["make in kernel/<br/>downloads Linux 6.18.66 once (checksum),<br/>olivepi.dts -> cpp -> dtc -> olivepi.dtb"]
-        kbuild["zImage: built on the Linux PC<br/>from the same Linux 6.18.66, sunxi_defconfig"]
+        kbuild["zImage: built on the Linux PC<br/>from the same Linux 6.18.66 source,<br/>config kernel/olivepi_defconfig<br/>(sunxi_defconfig + my changes), 5.6 MiB"]
         dd["dd<br/>writes spl-boot.bin at 8 KiB,<br/>bl-boot.bin at 1 MiB,<br/>olivepi.dtb at 1.5 MiB, zImage at 2 MiB"]
         make ==> mkboot0 ==> dd
         kmake ==> dd
-        kbuild -.-> dd
+        kbuild ==> dd
     end
 
     sigrok["ON THE PC: read the output<br/>logic analyzer, CH1 on PG6 + GND<br/>sigrok-cli decodes 115200 8N1 to text"]
 
-    card("microSD card<br/>8 KiB: SPL<br/>1 MiB: bootloader<br/>1.5 MiB: device tree (olivepi.dtb)<br/>2 MiB: Linux zImage, later")
+    card("microSD card<br/>8 KiB: SPL<br/>1 MiB: bootloader<br/>1.5 MiB: device tree (olivepi.dtb)<br/>2 MiB: Linux zImage")
 
     power("POWER ON")
 
@@ -55,8 +56,8 @@ flowchart TD
             s1["step 1: UART on<br/>so the board can print text"]
             s3["step 2: DRAM on<br/>128 MB at 0x40000000"]
             s4["step 3: SD card on<br/>ready to read, 25 MHz"]
-            s5["step 4: load_bootloader()<br/>card 1 MiB -> DRAM 0x47000000,<br/>check magic, length, address, checksum<br/>written, not run on the board yet"]
-            s6["step 5: jump to 0x47000000<br/>never comes back<br/>the LED belongs to stage 2"]
+            s5["step 4: load_bootloader()<br/>card 1 MiB -> DRAM 0x47000000,<br/>check magic, length, address, checksum,<br/>returns 0 if all OK<br/>written, not run on the board yet"]
+            s6["step 5: main jumps to 0x47000000<br/>function pointer, never comes back<br/>the LED belongs to stage 2"]
             s1 ==> s3 ==> s4 ==> s5 ==> s6
         end
 
@@ -67,7 +68,7 @@ flowchart TD
             sd["sd.c: card layer<br/>speaks the SD protocol, CMD0..CMD7<br/>sd_init, sd_read_blocks"]
             smhc["smhc.c: controller layer<br/>pokes the SD controller registers<br/>smhc_init, smhc_send_cmd,<br/>smhc_read_block, smhc_set_clock"]
             clock["clock.c<br/>turns clocks and PLLs on<br/>clock_init_uart, clock_init_smhc,<br/>clock_enable_pll, clock_set_pll_ddr"]
-            helpers["helpers, used by everyone<br/>timer.c: wait N microseconds<br/>gpio.h: set pin function / level<br/>io.h: read / write a register<br/>t113_regs.h: register addresses + boot layout"]
+            helpers["helpers, used by everyone<br/>timer.c: wait N microseconds,<br/>set / read CNTFRQ<br/>gpio.h: set pin function / level<br/>io.h: read / write a register<br/>t113_regs.h: register addresses + boot layout"]
         end
     end
 
@@ -77,16 +78,16 @@ flowchart TD
     subgraph bl["4. BOOTLOADER: runs in DRAM at 0x47000000<br/>written + builds, not run on the board yet"]
         direction TB
         b1["own start.S<br/>OLIVE.BL header, stack, clear .bss, main()<br/>no CPU, clock, DRAM or SD setup, the SPL did that"]
-        bm["main.c<br/>hello from DRAM, address of main<br/>LED PG13 blinks at the end, until the jump replaces it"]
+        bm["main.c<br/>hello from DRAM, address of main<br/>LED PG13 blinks 5 times, then goes on"]
         bdtb["load_dtb()<br/>card 1.5 MiB -> DRAM 0x47F00000,<br/>check magic D00DFEED (big endian) + size<br/>written, not run on the board yet"]
         b2["load_zimage()<br/>card 2 MiB -> DRAM 0x42000000,<br/>check magic 0x016F2818 + size<br/>written, not run on the board yet"]
-        b3["CNTFRQ = 24 MHz,<br/>r0 = 0, r1 = 0xFFFFFFFF, r2 = 0x47F00000,<br/>jump to Linux at 0x42000000"]
+        b3["main: CNTFRQ = 24 MHz, read back + check,<br/>jump to Linux at 0x42000000 with<br/>r0 = 0, r1 = 0xFFFFFFFF, r2 = 0x47F00000<br/>written, not run on the board yet"]
         b1 ==> bm ==> bdtb
         bdtb ==> b2
-        b2 -.->|"phase H"| b3
+        b2 ==> b3
     end
 
-    linux("5. LINUX KERNEL: planned<br/>first messages over UART, earlycon")
+    linux("5. LINUX KERNEL: built, not run yet<br/>unpacks itself to 0x40008000,<br/>first messages over UART, earlycon,<br/>ends in the root fs panic (no root fs yet)")
 
     %% ---------------- ORDER IN TIME ----------------
     dd -->|"writes"| card
@@ -114,9 +115,10 @@ flowchart TD
     s5 -->|"fails"| fail
     bdtb -->|"fails"| fail
     b2 -->|"fails"| fail
+    b3 -->|"CNTFRQ wrong or kernel returns"| fail
 
-    %% ---------------- PLANNED ----------------
-    b3 -.-> linux
+    %% ---------------- TO LINUX ----------------
+    b3 ==>|"jump"| linux
 
     %% ---------------- COLORS ----------------
     %% grey, Mac
@@ -125,6 +127,7 @@ flowchart TD
     style mkboot0 fill:#e9ecef,stroke:#495057,color:#212529
     style dd fill:#e9ecef,stroke:#495057,color:#212529
     style kmake fill:#e9ecef,stroke:#495057,color:#212529
+    style kbuild fill:#e9ecef,stroke:#495057,color:#212529
     style sigrok fill:#e9ecef,stroke:#495057,color:#212529
 
     %% purple, Boot ROM
@@ -143,6 +146,7 @@ flowchart TD
     style bm fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
     style bdtb fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
     style b2 fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
+    style b3 fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
 
     %% green, drivers
     style lg_drv fill:#d3f9d8,stroke:#2f9e44,color:#14431f
@@ -159,9 +163,7 @@ flowchart TD
 
     %% dashed, planned
     style lg_plan fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
-    style kbuild fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
-    style b3 fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
-    style linux fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
+    style linux fill:#ffffff,stroke:#343a40,color:#212529
 
     %% red, error
     style lg_fail fill:#ffe3e3,stroke:#e03131,color:#6b1010

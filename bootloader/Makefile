@@ -2,7 +2,7 @@
 #
 # Stage 2 output: build/bl.elf -> build/bl.bin -> build/bl-boot.bin (../tools/mkboot0: padding to 512, length, checksum)
 # Flash: sudo dd if=build/bl-boot.bin of=/dev/<sd-card> bs=1024 seek=1024
-# Drivers shared with the SPL (uart, timer, clock, io, gpio, t113_regs) are in common/, compiled into build/common/.
+# Drivers shared with the SPL (uart, timer, clock, io, gpio, t113_regs, smhc, sd) are in common/, compiled into build/common/.
 
 include config.mk
 
