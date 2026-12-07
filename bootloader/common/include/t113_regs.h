@@ -1,5 +1,5 @@
 /*
- * t113_regs.h - all T113-S3 register addresses I use, in ONE place
+ * t113_regs.h - all T113-S3 register addresses and clock facts I use, in ONE place
  *
  * Every address is defined in exactly one header, so if one is wrong I only fix it once
  * DRAM controller registers live in dram_regs.h (only dram.c needs them) 
@@ -12,6 +12,7 @@
 /* Source: Allwinner T113-S3 User Manual */
 
 /* ---- CCU (Clock Controller Unit) ---- */
+#define HOSC_HZ 24000000u /* 24 MHz crystal (HOSC), every clock and the Generic Timer start from it */
 #define CCU_BASE 0x02001000u
 #define CCU_UART_BGR 0x90Cu /* UART bus gate + reset, p.118-119 */
 #define CCU_PLL_CPU 0x0000  /* p. 67-68 */

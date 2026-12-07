@@ -55,12 +55,15 @@ int main(void) {
         return 1;
     }
 
-    timer_set_freq(24000000);
+    timer_set_freq(HOSC_HZ);
 
-    if (timer_get_freq() != 24000000) {
+    if (timer_get_freq() != HOSC_HZ) {
         uart_puts("setting timer frequency failed: CNTFRQ reads 0x");
         uart_puthex32(timer_get_freq());
-        uart_puts(", expected 0x016E3600: stopping\r\n");
+        uart_puts(", expected 0x");
+        uart_puthex32(HOSC_HZ);
+        uart_puts(": stopping\r\n");
+
         return 1;
     }
 
@@ -125,7 +128,7 @@ static int load_zimage(uint32_t *buf) {
 
     // size of zImage
     uint32_t size = buf[11] - buf[10];
-    // 30MiB is card-space for the Kenel (2MiB to 32MiB)
+    // 30MiB is card-space for the Kernel (2MiB to 32MiB)
     if (size == 0 || size > ZIMAGE_MAX_SIZE) {
         uart_puts("failed to load zImage: length 0x");
         uart_puthex32(size);
@@ -134,7 +137,7 @@ static int load_zimage(uint32_t *buf) {
     }
 
     uint32_t sector_count = (size + 511) / 512;
-    // read whole zImage Kenel into DRAM
+    // read whole zImage Kernel into DRAM
     if (sd_read_blocks(CARD_ZIMAGE_SECTOR, sector_count, (uint32_t *)ZIMAGE_LOAD_ADDR) != 0) {
         uart_puts("failed to load zImage: could not read kernel into DRAM\r\n");
         return 1;

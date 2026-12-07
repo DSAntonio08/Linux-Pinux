@@ -15,8 +15,9 @@
  */
 
 #include "timer.h"
+#include "t113_regs.h"
 
-#define TICKS_PER_US 24u // 24 MHz crystal -> 24 counter ticks per microsecond
+#define TICKS_PER_US (HOSC_HZ / 1000000u) // 24 MHz crystal -> 24 counter ticks per microsecond
 
 /*
  * reads the current value of the counter = "what time is it", in ticks since power-on
