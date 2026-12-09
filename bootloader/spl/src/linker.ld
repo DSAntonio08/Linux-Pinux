@@ -19,9 +19,10 @@
  */
 
 /* found in 3.1 Memory Mapping - Page 34 */
-START_ADDRESS =0x00020000 ;
-SIZE_BYTES = 32K;
-STACK_SIZE =4K; 
+START_ADDRESS = 0x00020000;
+/* K = times 1024 (1K = 1024 bytes), M = times 1024 * 1024 (1M = 1048576 bytes) */
+SIZE_BYTES = 32K; /* size of the memory area the linker may fill with the SPL (code, data, .bss, stack). Here the whole SRAM A1 */
+STACK_SIZE = 4K; 
 
 /* StartPoint basically */
 ENTRY(start)
@@ -29,7 +30,7 @@ ENTRY(start)
 /* Define avail. Memory */
 MEMORY 
 {
-    /*rwx = read,write,executable */
+    /* rwx = read,write,executable */
     SRAM (rwx) : ORIGIN = START_ADDRESS, LENGTH = SIZE_BYTES
 }
 
@@ -37,7 +38,7 @@ SECTIONS
 {
     .text : {
         /* Record the address before the boot header */
-        spl_start = .; /*0x20000*/
+        spl_start = .; /* 0x20000 */
         /* Place the entry code and header here
         basically the asm and the linker talk to 1 another over this "input asm here" call */
         KEEP(*(.text.entry))
@@ -55,7 +56,7 @@ SECTIONS
     spl_end = .;
     
     .bss (NOLOAD) : {
-        /* round up to the next multiple of 4*/ 
+        /* round up to the next multiple of 4 */ 
         . = ALIGN(4); /* We do this, because the clear loop in start.S writes 4 bytes per step */
         bss_start = .;
         *(.bss*) /* from every file, put every .bss type var here */

@@ -1,0 +1,59 @@
+/*
+ * olivepi.dts - device tree source of the OlivePi board (Allwinner T113-S3), describes the board to Linux
+ *
+ * Compiled to olivepi.dtb (dtc, after the C preprocessor for the #include). Stage 2 loads the .dtb from the card
+ * (sector 3072, 1.5 MiB) to 0x47F00000 and passes that address to the kernel in r2.
+ *
+ * Only what's specific to this board is here. The chip itself (CPUs, GIC, UARTs, pins, clocks, ...) comes from
+ * the kernel's sun8i-t113s.dtsi (arch/arm/boot/dts/allwinner/), which pulls in the files shared with the D1/D1s
+ * (arch/riscv/boot/dts/allwinner/sunxi-d1s-t113.dtsi, sunxi-d1-t113.dtsi). Checked against Linux 6.18.66.
+ *
+ * What it adds:
+ *   - model + compatible: board name, then the chip
+ *   - memory: 128 MiB DDR3 at 0x40000000. Normally U-Boot fills this node in at boot, my bootloader doesn't,
+ *     so it has to be here. reg = <start size>, one number each (#address-cells = #size-cells = 1 in the dtsi)
+ *   - aliases: serial1 = uart1, so Linux calls it ttyS1 no matter in which order it finds the UARTs
+ *   - chosen: where Linux prints (stdout-path) and the kernel arguments (bootargs):
+ *       console=ttyS1,115200                    normal console on UART1, once its driver is loaded
+ *       earlycon=uart8250,mmio32,0x02500400     prints from the very first moment, straight into the UART registers:
+ *                                               8250/16550 register layout (same as uart.c), 32-bit access,
+ *                                               UART1_BASE from t113_regs.h. Without it an early crash prints nothing
+ *   - dcxo: the 24 MHz crystal (HOSC). The dtsi leaves the frequency empty because it depends on the board
+ *   - uart1: PG6 (TX) / PG7 (RX) on their UART function (uart1_pg6_pins, defined in the dtsi), and switched on
+ *     (the dtsi has it "disabled")
+ *
+ * Not described yet (later, one at a time): microSD (mmc0), LED PG13, USB, Ethernet, HDMI, SPI-NOR
+ */
+
+/dts-v1/;
+
+#include "sun8i-t113s.dtsi"
+
+/ {
+	model = "OlivePi";
+	compatible = "dsantonio,olivepi", "allwinner,sun8i-t113s";
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x40000000 0x08000000>;
+	};
+
+	aliases {
+		serial1 = &uart1;
+	};
+
+	chosen {
+		stdout-path = "serial1:115200n8";
+		bootargs = "console=ttyS1,115200 earlycon=uart8250,mmio32,0x02500400";
+	};
+};
+
+&dcxo {
+	clock-frequency = <24000000>;
+};
+
+&uart1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart1_pg6_pins>;
+	status = "okay";
+};

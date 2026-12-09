@@ -1,15 +1,17 @@
 /*
- * mkboot0 - turns my SPL .bin into an image the Boot-ROM (BROM) actually accepts from the uSD card
+ * mkboot0 - turns a .bin into a bootable image for the uSD card: the SPL (for the Boot-ROM / BROM)
+ *           or the bootloader (stage 2, for my SPL). Same steps for both, the magic says which one it is
  *
- * Runs on the Mac, NOT on the board, so here I have the full libc (printf, fopen, malloc...)
+ * Runs on the PC (Mac / Linux), NOT on the board, so here I have the full libc (printf, fopen, malloc...)
  *
  * What it does:
  *   1. read the whole .bin into memory
- *   2. check it's really an eGON image ("eGON.BT0" at offset 0x04), so I don't patch random files
- *   3. pad it with 0s up to the next multiple of 512 bytes (the BROM wants that)
+ *   2. check the magic at offset 0x04, so I don't patch random files:
+ *        "eGON.BT0" = SPL, 48 bytes to 32 KB; "OLIVE.BL" = bootloader, 32 bytes to 512 KB; anything else is refused
+ *   3. pad it with 0s up to the next multiple of 512 bytes (the BROM wants that, and the card is read in 512-byte sectors)
  *   4. write the padded length into the header (offset 0x10)
  *   5. checksum: put 0x5F0A6C39 at 0x0C, add up ALL 32-bit words (little-endian, overflow is fine),
- *      then write that sum back into 0x0C
+ *      then write that sum back into 0x0C. The bootloader uses the same stamp, my SPL checks it the same way
  *   6. write everything into a NEW file, the input stays untouched
  *
  * Usage: mkboot0 <input.bin> <output.bin>
@@ -142,21 +144,42 @@ static int get_binary(const char *file, uint8_t **out_buf, long *out_len) {
     return 0;
 }
 
-/* chk_img_type: checks that the image is 48 bytes to 32 KB and has "eGON.BT0" at offset 0x04.
+/* chk_img_type: the magic at offset 0x04 decides what the image is and which size limits apply:
+     "eGON.BT0" = SPL         48 bytes (eGON header) to 32 KB (SRAM A1)
+     "OLIVE.BL" = bootloader  32 bytes (its header) to 512 KB (its area on the card)
+   Anything else is refused. The limits are multiples of 512, so they still hold after padding.
    Returns 0 if valid, 1 otherwise. Does not modify the buffer. */
 static int chk_img_type(const uint8_t *buf, long len) {
-    if (len < 48) {
-        fprintf(stderr, "error: file too small (%li bytes, eGON header needs 48)\n", len);
+    // smallest header of both, also makes sure bytes 0x04-0x0B (the magic) exist before reading them
+    if (len < 32) {
+        fprintf(stderr, "error: file too small (%li bytes), not even a header fits\n", len);
         return 1;
     }
 
-    if (len > 32 * 1024) {
-        fprintf(stderr, "error: image too big for SRAM A1\n");
+    long min_len;
+    long max_len;
+    const char *name;
+
+    if (memcmp(buf + OFF_MAGIC, "eGON.BT0", 8) == 0) {
+        min_len = 48;
+        max_len = 32 * 1024;
+        name = "SPL (eGON.BT0)";
+    } else if (memcmp(buf + OFF_MAGIC, "OLIVE.BL", 8) == 0) {
+        min_len = 32;
+        max_len = 512 * 1024;
+        name = "bootloader (OLIVE.BL)";
+    } else {
+        fprintf(stderr, "error: unknown magic at offset 0x04 (expected \"eGON.BT0\" or \"OLIVE.BL\")\n");
         return 1;
     }
 
-    if (memcmp(buf + OFF_MAGIC, "eGON.BT0", 8) != 0) {
-        fprintf(stderr, "error: not an eGON image (magic \"eGON.BT0\" not found at offset 0x04)\n");
+    if (len < min_len) {
+        fprintf(stderr, "error: %s too small (%li bytes, header needs %li)\n", name, len, min_len);
+        return 1;
+    }
+
+    if (len > max_len) {
+        fprintf(stderr, "error: %s too big (%li bytes, max %li)\n", name, len, max_len);
         return 1;
     }
 

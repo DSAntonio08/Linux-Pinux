@@ -27,7 +27,7 @@
 @ x --> executable following
 .section .text.entry, "ax"
 
-#define CPU_MODE_MASK 0x1f /* Bottom 5 Bits 1*/
+#define CPU_MODE_MASK 0x1f /* Bottom 5 Bits 1 */
 #define CPU_MODE_SUPERVISOR 0x13 /* Bottom 5 Bits: 10011 */
 #define ARMV7_IRQ_MASK 0x80   /* Bit 7: block IRQ */
 #define ARMV7_FIQ_MASK 0x40   /* Bit 6: block FIQ */
@@ -73,30 +73,30 @@ start:
     @ I cannot figure what the Boot-ROM uses these adresses for, but AWBoot writes em so here they r
     .long 0x00020000                                 /* return value */
     .long 0x00028000                                /* run address */
-	.long 0x0                                       /* eGON version */
-	.byte 0x00, 0x00, 0x00, 0x00                    /* platform information - 8byte */
-	.byte 0x34, 0x2e, 0x30, 0x00
+    .long 0x0                                       /* eGON version */
+    .byte 0x00, 0x00, 0x00, 0x00                    /* platform information - 8byte */
+    .byte 0x34, 0x2e, 0x30, 0x00
 
 spl_entry:
     @ Copy CPSR (the MetaData abt the CPU's current operating Mode) to the register r0, we then change some values in the copy and later move it back to CPSR
     mrs r0, cpsr /* msr --> move from Status Register */
 
     @ we put the mask into r0, and that way clear r0's bottom 5 bits (src, destination, mask )
-    bic r0,r0, #CPU_MODE_MASK
+    bic r0, r0, #CPU_MODE_MASK
 
     @ same here, but now we don't clear but put the right bits to select Supervisor
-    orr r0,r0, #CPU_MODE_SUPERVISOR /* We use # to geet the value */
+    orr r0, r0, #CPU_MODE_SUPERVISOR /* We use # to geet the value */
     orr r0, r0, #(ARMV7_IRQ_MASK | ARMV7_FIQ_MASK) /* block both Interrupt Request & Fast Interrupt Request */
     msr cpsr_c, r0 /* save modified back in CPSR_control */
     setend le /* set little endian - means the least significant byte is stored at the lowest adress */
     
     @ load the vector table adress into r0
-    ldr r0, =vector_handler /* = means Adress Value*/
+    ldr r0, =vector_handler /* = means Adress Value */
     @ Write r0 into VBAR
     mcr p15, 0, r0, c12, c0, 0     /* mcr --> move to Coprocessor from ARM Register */
     @ System Control Register into r0
     mrc p15, 0, r0, c1, c0, 0
-    bic r0, #(1<<13) /* clear bit 13 of the SCTLR Copy*/
+    bic r0, #(1<<13) /* clear bit 13 of the SCTLR Copy */
     @ write the modified version back into the SCTLR
     mcr p15, 0, r0, c1, c0, 0
 

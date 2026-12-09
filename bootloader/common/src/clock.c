@@ -20,10 +20,10 @@
  *   so it stays in smhc.c
  */
 
-#include "../include/clock.h"
-#include "../include/io.h"
-#include "../include/timer.h"
-#include "../include/uart.h"
+#include "clock.h"
+#include "io.h"
+#include "timer.h"
+#include "uart.h"
 #include <stdint.h>
 
 void clock_init_uart(void) {

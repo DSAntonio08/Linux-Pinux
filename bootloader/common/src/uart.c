@@ -1,5 +1,5 @@
 /*
- * uart.c - UART1 serial output driver, used for all debug messages of the SPL
+ * uart.c - UART1 serial output driver, used for all debug messages of both stages (the SPL sets it up, stage 2 just uses it)
  *
  * Runs on the board, freestanding (no libc!), called from main.c and the other drivers
  *
@@ -14,18 +14,16 @@
  * uart_puts():     sends a string char by char
  * uart_puthex32(): sends a 32-bit value as 8 hex digits
  *
- * Works on the board (2026-11-25): whole SPL output read with a logic analyzer, no wrong characters
- *
  * Terminal: screen /dev/tty.usbserial-XXXX 115200
  * Logic analyzer (CH1 = PG6, GND = GND, CLK not needed), receive only:
  *   sigrok-cli -d fx2lafw --config samplerate=1m --time 10s -C D0 -P uart:tx=D0:baudrate=115200:format=ascii -A uart=tx-data
  *   start it first, then reset the board
  */
 
-#include "../include/uart.h"
-#include "../include/clock.h"
-#include "../include/gpio.h"
-#include "../include/io.h"
+#include "uart.h"
+#include "clock.h"
+#include "gpio.h"
+#include "io.h"
 #include <stdint.h>
 
 void uart_init(void) {

@@ -8,6 +8,11 @@
 *.elf
 bootloader/spl/build/
 
+# kernel/Makefile: kernel download, unpacked source, DTB output
+kernel/dl/
+kernel/linux-*/
+kernel/build/
+
 # Linker output
 *.ilk
 *.map
@@ -70,3 +75,4 @@ Roadmap-Gemini.md
 *.tex
 *.pdf
 *.swp
+!compile_flags.txt

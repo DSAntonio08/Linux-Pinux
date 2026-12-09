@@ -11,28 +11,21 @@
  *   5. read following 'actual' Bootloader into DRAM
  *   6. jump to actual Bootloader
  *
- * Right now: 1-4, plus an SD test instead of 5 (sd_init, read sector 16 with sd_read_blocks, check "eGON.BT0")
- *   and a multi-sector test (test B, docs/phase_f.md): read 1024 sectors from 2048 into DRAM, check every word
- *   4 works on the board (2026-11-18): dram_init() incl. its write/read test returns 0, seen via the LED
- *   SD test passed on the board at 25 MHz (2026-11-24): "Hello World" comes after it, every fail path returns 1 before
- *   3 works on the board (2026-11-24): "Hello World" seen in the terminal
- *   multi-sector test passed on the board (2026-11-24), seen via the LED
- *   whole UART output seen (2026-11-25, logic analyzer on PG6 + sigrok-cli): every step prints its OK line,
- *     from dram_init's "ZQ value" to "multi-sector test OK: 1024 sectors". Fail messages not seen yet (nothing failed)
- *   LED: blinks every 100 ms = DRAM + SD init + SD test + multi-sector test OK, dark = something failed (UART will say what)
+ * 5 is load_bootloader() (docs/phase_f.md step 3): read the header at sector 2048 (1 MiB), check magic "OLIVE.BL",
+ *   length and load address, read the image to 0x47000000, check the checksum. sd_init() runs before it
+ * 6 is main(): only after load_bootloader() returned 0, jump to 0x47000000 through a function pointer
+ * Every step prints an OK or fail line over UART1, a failing step stops the SPL (main returns 1). The LED is stage 2's
  */
 
-#include "../include/clock.h"
-#include "../include/dram.h"
-#include "../include/gpio.h"
-#include "../include/io.h"
-#include "../include/sd.h"
-#include "../include/t113_regs.h"
-#include "../include/timer.h"
-#include "../include/uart.h"
+#include "clock.h"
+#include "dram.h"
+#include "io.h"
+#include "sd.h"
+#include "t113_regs.h"
+#include "uart.h"
 
 static void dump_clock_state(void);
-static int multi_sector_test(void);
+static int load_bootloader(uint32_t *buf);
 
 int main(void) {
     uint32_t buf[128]; // exactly one sector
@@ -41,69 +34,32 @@ int main(void) {
     uart_init(); // everything UART except clock
     // dump_clock_state();
 
-    gpio_set_func(PORT_G, 13, 1); // PG13 -> output
-
     if (dram_init() != 0) {
         uart_puts("DRAM init failed: stopping\r\n");
-        gpio_write(PORT_G, 13, 0);
         return 1;
     }
     uart_puts("DRAM init OK\r\n");
 
     if (sd_init() != 0) {
         uart_puts("SD init failed: stopping\r\n");
-        gpio_write(PORT_G, 13, 0);
         return 1;
     }
     uart_puts("SD init OK\r\n");
 
-    /*
-     * SD test: sector 16 * 512 bytes = 8192 = 8 KiB, exactly where the SPL (this program) starts on the card
-     * bytes 4-11 of its eGON header must be the magic "eGON.BT0" (see start.S)
-     *
-     *   byte          4      5      6      7      8      9      10     11
-     *   character     e      G      O      N      .      B      T      0
-     *   ASCII (hex)   0x65   0x47   0x4F   0x4E   0x2E   0x42   0x54   0x30
-     *                 '------- buf[1] --------'   '------- buf[2] --------'
-     *
-     * little endian: the first byte sits in the lowest bits of the word, so read each group backwards:
-     *   buf[1] = 0x4E4F4765 ("NOGe"), buf[2] = 0x3054422E ("0TB.")
-     */
-    if (sd_read_blocks(16, 1, buf) != 0) {
-        uart_puts("SD test failed: could not read sector 16\r\n");
-        gpio_write(PORT_G, 13, 0);
+    if (load_bootloader(buf) != 0) {
+        uart_puts("loading bootloader failed: stopping\r\n");
         return 1;
     }
 
-    if (buf[1] != 0x4E4F4765) {
-        uart_puts("SD test failed: sector 16, bytes 4-7 are not \"eGON\"\r\n");
-        gpio_write(PORT_G, 13, 0);
-        return 1;
-    }
-    uart_puts("SD test: \"eGON\" found\r\n");
+    uart_puts("jumping to 0x47000000\r\n");
 
-    if (buf[2] != 0x3054422E) {
-        uart_puts("SD test failed: sector 16, bytes 8-11 are not \".BT0\"\r\n");
-        gpio_write(PORT_G, 13, 0);
-        return 1;
-    }
-    uart_puts("SD test OK: sector 16 holds the SPL header \"eGON.BT0\"\r\n");
+    // fptr to stage 2: entry points to BL_LOAD_ADDR (0x47000000), calling it runs stage 2
+    void (*entry)(void) = (void (*)(void))BL_LOAD_ADDR;
+    entry();
 
-    if (multi_sector_test() != 0) {
-        uart_puts("SD test failed: multi sector read wasn't succesful\r\n");
-        return 1;
-    }
-
-    // Works, uart tested - could delete
-    while (1) {
-        // uart_puts("Hello World\r\n");
-        gpio_write(PORT_G, 13, 1); // PG13 high (3V3), LED on
-        timer_udelay(100000);
-        gpio_write(PORT_G, 13, 0); // PG13 low (0V), LED off
-        timer_udelay(100000);
-    }
-
-    return 0;
+    // stage 2 never returns, if it does something went wrong
+    uart_puts("starting bootloader failed: bootloader returned: stopping\r\n");
+    return 1;
 }
 
 /*
@@ -118,12 +74,12 @@ static void dump_clock_state(void) {
     };
 
     static const struct clock_reg clock_regs[] = {
-        {"PLL_CPU_CTRL", CCU_PLL_CPU, 0x4A001000}, 
-        {"PLL_DDR_CTRL", CCU_PLL_DDR, 0x48002301}, 
-        {"PLL_PERI_CTRL", CCU_PLL_PERI, 0x48216300}, 
+        {"PLL_CPU_CTRL", CCU_PLL_CPU, 0x4A001000},
+        {"PLL_DDR_CTRL", CCU_PLL_DDR, 0x48002301},
+        {"PLL_PERI_CTRL", CCU_PLL_PERI, 0x48216300},
         {"CPU_AXI_CFG", CCU_CPU_AXI_CFG, 0x00000301},
-        {"PSI_CLK", CCU_PSI_CLK, 0x00000000},      
-        {"APB0_CLK", CCU_APB0_CLK, 0x00000000},    
+        {"PSI_CLK", CCU_PSI_CLK, 0x00000000},
+        {"APB0_CLK", CCU_APB0_CLK, 0x00000000},
         {"APB1_CLK", CCU_APB1_CLK, 0x00000000},
     };
 
@@ -144,44 +100,65 @@ static void dump_clock_state(void) {
 }
 
 /*
- * Multi-sector test (test B, docs/phase_f.md section 0), temporary
- * pattern.bin is on the card at 1 MiB = sector 2048: 1024 sectors, word w of sector s = (s << 16) | w
- * read all of it with ONE sd_read_blocks call into DRAM, then check every word
+ * Loads stage 2 (the bootloader) from the SD card into DRAM and checks it (docs/phase_f.md step 3)
+ * stage 2 sits at 1 MiB = sector 2048: check its header (magic, length, load address), read it to 0x47000000,
+ * check the checksum. buf: one sector of scratch space for the header
+ * returns 0 if stage 2 is loaded and every check passed, 1 if a read or check fails. The jump is main's job
  */
-static int multi_sector_test(void) {
-    uint32_t *dram = (uint32_t *)0x40000000;
+static int load_bootloader(uint32_t *buf) {
 
-    for (uint32_t i = 0; i < 1024 * 128; i++) {
-        dram[i] = 0xFFFFFFFF; // never in the pattern, so a word the read didn't write shows up
+    if (sd_read_blocks(CARD_BL_SECTOR, 1, buf) != 0) {
+        uart_puts("loading bootloader failed: could not read sector 2048\r\n");
+        return 1;
     }
-
-    uart_puts("reading 1024 sectors...\r\n");
-    if (sd_read_blocks(2048, 1024, dram) != 0) {
-        uart_puts("multi-sector test failed: could not read\r\n");
-        gpio_write(PORT_G, 13, 0);
+    /* Check for magic 'OLIVE.BL' - backwards bc of le */
+    if (buf[1] != 0x56494C4F || buf[2] != 0x4C422E45) {
+        uart_puts("loading bootloader failed: sector 2048, bytes 4-11 are not \"OLIVE.BL\"\r\n");
         return 1;
     }
 
-    for (uint32_t s = 0; s < 1024; s++) {
-        for (uint32_t w = 0; w < 128; w++) {
-            uint32_t expected = (s << 16) | w;
-            uint32_t got = dram[s * 128 + w]; // sector s starts at word s * 128
-
-            if (got != expected) {
-                uart_puts("pattern mismatch: sector 0x");
-                uart_puthex32(s);
-                uart_puts(", word 0x");
-                uart_puthex32(w);
-                uart_puts(": got 0x");
-                uart_puthex32(got);
-                uart_puts(", expected 0x");
-                uart_puthex32(expected);
-                uart_puts("\r\n");
-                gpio_write(PORT_G, 13, 0);
-                return 1;
-            }
-        }
+    if (buf[4] < 32 || buf[4] % 512 != 0 || buf[4] > BL_MAX_SIZE) {
+        uart_puts("loading bootloader failed: length 0x");
+        uart_puthex32(buf[4]);
+        uart_puts(" not plausible\r\n");
+        return 1;
     }
-    uart_puts("multi-sector test OK: 1024 sectors\r\n");
+
+    if (buf[5] != BL_LOAD_ADDR) {
+        uart_puts("loading bootloader failed: linked for 0x");
+        uart_puthex32(buf[5]);
+        uart_puts(", expected 0x47000000\r\n");
+        return 1;
+    }
+
+    uint32_t *bl = (uint32_t *)BL_LOAD_ADDR;
+
+    // read from sector 2048 on  the SD, sector_count = bytes/sector_size, where to - DRAM
+    if (sd_read_blocks(CARD_BL_SECTOR, buf[4] / 512, bl) != 0) {
+        uart_puts("loading bootloader failed: could not read the image into DRAM\r\n");
+        return 1;
+    }
+
+    // Checksum - same as mkboot0: stamp in the checksum field, add up EVERY word of the image
+    uint32_t expected = bl[3];
+    // placeholder: mkboot0 added up the image with this value in bl[3], not with the result it wrote there later
+    // so put it here also, otherwise the check would fail even tho nothing would be broken
+    bl[3] = 0x5F0A6C39;
+
+    uint32_t sum = 0;
+    for (uint32_t i = 0; i < buf[4] / 4; i++) {
+        sum += bl[i];
+    }
+
+    if (sum != expected) {
+        uart_puts("loading bootloader failed: checksum 0x");
+        uart_puthex32(sum);
+        uart_puts(", expected 0x");
+        uart_puthex32(expected);
+        uart_puts("\r\n");
+        return 1;
+    }
+
+    uart_puts("bootloader loaded, checksum OK\r\n");
     return 0;
 }
