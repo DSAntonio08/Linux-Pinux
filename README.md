@@ -51,14 +51,17 @@ Source: [`docs/code_map.mmd`](docs/code_map.mmd) (Mermaid, imported into Excalid
 
 ## Building
 
-Both boot stages are built with the Arm GNU toolchain (`arm-none-eabi-gcc`) and one `make`:
+Everything is built from the top folder:
 
 ```
-cd bootloader
-make
+make            # both boot stages + the device tree
+make clean
+make flash      # builds first, then writes everything to the microSD card
 ```
 
-This produces `spl/build/spl-boot.bin` (stage 1, the SPL) and `build/bl-boot.bin` (stage 2, the bootloader). `tools/mkboot0` pads both to whole 512-byte sectors and adds length and checksum. The Boot ROM reads the SPL from the microSD card at an offset of 8 KiB, and the SPL will load the bootloader from 1 MiB:
+`make flash` runs `tools/mkcard` (Rust, `tools/mkcard.rs`, still being written). It lists only external disks, asks which one is the card, shows it and asks again before writing. It unmounts the card, writes all four images at their sectors (taken from `t113_regs.h`) and syncs.
+
+The boot stages are built with the Arm GNU toolchain (`arm-none-eabi-gcc`). `make` in `bootloader/` alone works too. It produces `spl/build/spl-boot.bin` (stage 1, the SPL) and `build/bl-boot.bin` (stage 2, the bootloader). `tools/mkboot0` pads both to whole 512-byte sectors and adds length and checksum. The Boot ROM reads the SPL from the microSD card at an offset of 8 KiB, and the SPL will load the bootloader from 1 MiB:
 
 ```
 sudo dd if=spl/build/spl-boot.bin of=/dev/<sd-card> bs=1024 seek=8
@@ -75,7 +78,7 @@ make
 sudo dd if=build/olivepi.dtb of=/dev/<sd-card> bs=1024 seek=1536
 ```
 
-The kernel itself is built on Linux with a Linux ARM toolchain from the same source and `kernel/olivepi_defconfig`. The result, `zImage`, goes to 2 MiB on the card (`seek=2048`).
+The kernel itself is built on Linux with a Linux ARM toolchain from the same source and `kernel/olivepi_defconfig`. The result, `zImage`, gets copied to `kernel/zImage` (not in git) and goes to 2 MiB on the card (`seek=2048`).
 
 ## Planned development
 
