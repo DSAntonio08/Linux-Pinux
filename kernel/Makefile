@@ -55,6 +55,10 @@ DT_DIRS = arch/arm/boot/dts/allwinner arch/riscv/boot/dts/allwinner include/dt-b
 # empty file, made after unpacking: tells make the folders are there (make can't use a folder's date for this)
 DT_STAMP = $(LINUX_DIR)/.dt-unpacked
 
+FULL_STAMP = $(LINUX_DIR)/.unpacked
+KERNEL_CROSS_CANDIDATES = arm-linux-gnueabihf- armv7a-unknown-linux-gnueabihf- arm-none-linux-gnueabihf- arm-linux-gnu-
+KERNEL_CROSS ?= $(firstword $(foreach p,$(KERNEL_CROSS_CANDIDATES),$(if $(shell command -v $(p)gcc 2>/dev/null),$(p))))
+
 # ---- tools ----
 # the C preprocessor of my ARM toolchain (same one gcc runs before compiling). Which cpp doesn't matter much here,
 # it only does text work, but this one is already installed and behaves the same on the Mac and on Linux
@@ -70,7 +74,7 @@ CROSS = arm-none-eabi-
 CPPFLAGS = -nostdinc -undef -D__DTS__ -x assembler-with-cpp -I $(LINUX_DIR)/arch/arm/boot/dts/allwinner -I $(LINUX_DIR)/scripts/dtc/include-prefixes
 
 # these targets are names, not files (otherwise a file called "clean" would stop "make clean" from running)
-.PHONY: all clean distclean
+.PHONY: all zimage clean distclean
 # if a command fails, delete the half-made target, so the next make doesn't think it's done
 .DELETE_ON_ERROR:
 
@@ -96,6 +100,10 @@ $(DT_STAMP): $(LINUX_TAR)
 	tar xf $< $(addprefix $(LINUX_DIR)/,$(DT_DIRS))
 	touch $@
 
+$(FULL_STAMP): $(LINUX_TAR)
+	tar xf $<
+	touch $@
+
 # ---- step 3: preprocessor ----
 # pastes all #included files into one text file and replaces the #define names with their numbers.
 # Runs again when olivepi.dts changes or the source was unpacked again
@@ -106,6 +114,15 @@ build/olivepi.pre.dts: olivepi.dts $(DT_STAMP) | build
 # -I dts: input is text, -O dtb: output is the blob
 build/olivepi.dtb: build/olivepi.pre.dts
 	dtc -I dts -O dtb -o $@ $<
+
+zimage: build/linux/arch/arm/boot/zImage
+
+build/linux/arch/arm/boot/zImage: olivepi_defconfig $(FULL_STAMP)
+	@test -n "$(KERNEL_CROSS)" || (echo "Error: no ARM Linux cross-compiler found. Install one or pass KERNEL_CROSS=..." >&2; exit 1)
+	mkdir -p build/linux
+	cp olivepi_defconfig build/linux/.config
+	$(MAKE) -C $(LINUX_DIR) ARCH=arm CROSS_COMPILE=$(KERNEL_CROSS) O=$(CURDIR)/build/linux olddefconfig
+	$(MAKE) -C $(LINUX_DIR) ARCH=arm CROSS_COMPILE=$(KERNEL_CROSS) O=$(CURDIR)/build/linux -j$$(nproc) zImage
 
 clean:
 	rm -rf build

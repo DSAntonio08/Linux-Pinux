@@ -1,0 +1,89 @@
+name: Build OlivePi
+
+on:
+  push:
+    branches: [main, wip/bootloader]
+    tags:
+      - 'v*'
+    paths:
+      - 'kernel/**'
+      - 'Makefile'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install cross-compilers and host tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            gcc-arm-none-eabi \
+            gcc-arm-linux-gnueabihf \
+            device-tree-compiler \
+            flex bison bc libssl-dev
+
+      - name: Cache kernel source tarball
+        uses: actions/cache@v4
+        with:
+          path: kernel/dl
+          key: linux-tarball-${{ hashFiles('kernel/Makefile') }}
+
+      - name: Build all images
+        run: make
+
+      - name: Verify built images
+        run: |
+          python3 - <<'EOF'
+          import os, struct
+
+          zpath = "kernel/build/linux/arch/arm/boot/zImage"
+          zsize = os.path.getsize(zpath)
+          with open(zpath, "rb") as f:
+              f.seek(0x24)
+              magic, start, end = struct.unpack("<III", f.read(12))
+          assert magic == 0x016F2818, f"Bad zImage magic: {magic:#010x}"
+          assert (end - start) == zsize, f"zImage size mismatch: {end-start} != {zsize}"
+          assert 0 < zsize <= 30 * 1024 * 1024, f"zImage too big: {zsize}"
+
+          dpath = "kernel/build/olivepi.dtb"
+          dsize = os.path.getsize(dpath)
+          with open(dpath, "rb") as f:
+              dmagic, dtotalsize = struct.unpack(">II", f.read(8))
+          assert dmagic == 0xD00DFEED, f"Bad DTB magic: {dmagic:#010x}"
+          assert dtotalsize == dsize and dsize <= 524288, f"Bad DTB size: {dsize}"
+
+          assert 0 < os.path.getsize("bootloader/spl/build/spl-boot.bin") <= 32768
+          assert 0 < os.path.getsize("bootloader/build/bl-boot.bin") <= 524288
+          print(f"All 4 images verified OK (zImage: {zsize} bytes, DTB: {dsize} bytes).")
+          EOF
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: olivepi-images
+          path: |
+            bootloader/spl/build/spl-boot.bin
+            bootloader/build/bl-boot.bin
+            kernel/build/olivepi.dtb
+            kernel/build/linux/arch/arm/boot/zImage
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            bootloader/spl/build/spl-boot.bin
+            bootloader/build/bl-boot.bin
+            kernel/build/olivepi.dtb
+            kernel/build/linux/arch/arm/boot/zImage
