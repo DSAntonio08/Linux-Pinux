@@ -4,8 +4,7 @@
  * Runs on the PC (Mac / Linux), NOT on the board. Only the standard library, so rustc alone builds it (no cargo)
  *
  * What it does:
- *   1. read the card layout from bootloader/common/include/t113_regs.h (CARD_*_SECTOR, *_MAX_SIZE), so it's only in one place.
- *      Not in there: the SPL, sector 16 (8 KiB) is fixed by the Boot ROM, max 32 KiB (SRAM)
+ *   1. read the card layout from bootloader/common/include/t113_regs.h (CARD_*_SECTOR, *_MAX_SIZE), so it's only in one place
  *   2. read the 4 images and check each one fits before the next one starts:
  *        bootloader/spl/build/spl-boot.bin   SPL (stage 1)
  *        bootloader/build/bl-boot.bin        bootloader (stage 2)
@@ -26,12 +25,15 @@
 
 use std::fs;
 use std::io;
+use std::path;
 
 #[derive(Debug)]
 struct card_layout {
+    spl_sector: u64,
     bl_sector: u64,
     dtb_sector: u64,
     zimage_sector: u64,
+    spl_max_size: u64,
     bl_max_size: u64,
     dtb_max_size: u64,
     zimage_max_size: u64,
@@ -66,9 +68,11 @@ fn parse_str_to_int(string_val: &str) -> u64 {
 fn get_card_layout() -> card_layout {
     const REGS_PATH: &str = "bootloader/common/include/t113_regs.h";
     let mut layout = card_layout {
+        spl_sector: 0,
         bl_sector: 0,
         dtb_sector: 0,
         zimage_sector: 0,
+        spl_max_size: 0,
         bl_max_size: 0,
         dtb_max_size: 0,
         zimage_max_size: 0,
@@ -84,11 +88,13 @@ fn get_card_layout() -> card_layout {
             continue;
         };
         match name {
+            "CARD_SPL_SECTOR" => layout.spl_sector = parse_str_to_int(&words.collect::<String>()),
             "CARD_BL_SECTOR" => layout.bl_sector = parse_str_to_int(&words.collect::<String>()),
             "CARD_DTB_SECTOR" => layout.dtb_sector = parse_str_to_int(&words.collect::<String>()),
             "CARD_ZIMAGE_SECTOR" => {
                 layout.zimage_sector = parse_str_to_int(&words.collect::<String>())
             }
+            "SPL_MAX_SIZE" => layout.spl_max_size = parse_str_to_int(&words.collect::<String>()),
             "BL_MAX_SIZE" => layout.bl_max_size = parse_str_to_int(&words.collect::<String>()),
             "DTB_MAX_SIZE" => layout.dtb_max_size = parse_str_to_int(&words.collect::<String>()),
             "ZIMAGE_MAX_SIZE" => {
@@ -98,9 +104,11 @@ fn get_card_layout() -> card_layout {
         }
     }
     let fields = [
+        layout.spl_sector,
         layout.bl_sector,
         layout.dtb_sector,
         layout.zimage_sector,
+        layout.spl_max_size,
         layout.bl_max_size,
         layout.dtb_max_size,
         layout.zimage_max_size,
@@ -109,20 +117,74 @@ fn get_card_layout() -> card_layout {
     layout
 }
 
-fn read_check_imgs(layout: card_layout) -> std::io::Result<boot_image> {
+fn ensure_non_empty_file(path: &path::Path) -> io::Result<()> {
+    let meta = fs::metadata(path)?;
+
+    if !meta.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a regular file", path.display()),
+        ));
+    }
+
+    if meta.len() == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is 0 bytes", path.display()),
+        ));
+    }
+
+    Ok(())
+}
+
+fn ensure_fits_limit(name: &str, actual_bytes: usize, max_bytes: u64) -> io::Result<()> {
+    let fits = match u64::try_from(actual_bytes) {
+        Ok(len) => len <= max_bytes,
+        Err(_) => false,
+    };
+    if !fits {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{name} is too big ({actual_bytes} bytes, max {max_bytes} bytes)"),
+        ));
+    }
+    Ok(())
+}
+
+fn read_check_imgs(layout: &card_layout) -> std::io::Result<boot_image> {
     const SPL_BOOT: &str = "bootloader/spl/build/spl-boot.bin";
     const BL_STAGE_2: &str = "bootloader/build/bl-boot.bin";
     const DEVICE_TREE: &str = "kernel/build/olivepi.dtb";
-    const KERNEL: &str = "kernel/zimage";
+    const KERNEL_BUILT: &str = "kernel/build/linux/arch/arm/boot/zImage";
+    const KERNEL_DOWNLOADED: &str = "kernel/zImage";
+
+    let kernel_path = if path::Path::new(KERNEL_BUILT).exists() {
+        KERNEL_BUILT
+    } else if path::Path::new(KERNEL_DOWNLOADED).exists() {
+        KERNEL_DOWNLOADED
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("no zImage found at {KERNEL_BUILT} or {KERNEL_DOWNLOADED}"),
+        ));
+    };
+
+    ensure_non_empty_file(path::Path::new(SPL_BOOT))?;
+    ensure_non_empty_file(path::Path::new(BL_STAGE_2))?;
+    ensure_non_empty_file(path::Path::new(DEVICE_TREE))?;
+    ensure_non_empty_file(path::Path::new(kernel_path))?;
 
     let image = boot_image {
         spl: fs::read(SPL_BOOT)?,
         stage_2: fs::read(BL_STAGE_2)?,
         dtb: fs::read(DEVICE_TREE)?,
-        z_image: fs::read(KERNEL)?,
+        z_image: fs::read(kernel_path)?,
     };
 
-    Ok(image)
+    ensure_fits_limit("SPL", image.spl.len(), layout.spl_max_size)?;
+    ensure_fits_limit("bootloader (stage 2)", image.stage_2.len(), layout.bl_max_size)?;
+    ensure_fits_limit("DTB", image.dtb.len(), layout.dtb_max_size)?;
+    ensure_fits_limit("zImage", image.z_image.len(), layout.zimage_max_size)?;
 
-    // now vec.len for the size and so on, I mean check if they fit.
+    Ok(image)
 }
