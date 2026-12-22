@@ -1,17 +1,17 @@
 flowchart TD
 
     %% code_map.mmd - the whole project on one page, made for pasting into Excalidraw (Mermaid import)
-    %% state: 2026-12-04, branch wip/bootloader: all shared drivers incl. sd/smhc in bootloader/common, phase F + H written, board test open
-    %% phase H: kernel/olivepi.dts -> olivepi.dtb (kernel/Makefile), zImage built from kernel/olivepi_defconfig (Linux PC),
-    %% stage 2 load_dtb + load_zimage + CNTFRQ + jump to Linux written, SPL jump moved into main (2026-12-04)
-    %% card sectors + load addresses: #defines in common/include/t113_regs.h
+    %% state: 2026-12-22, branch main: all shared drivers incl. sd/smhc in bootloader/common, phase F + H written, board test open
+    %% phase H: kernel/olivepi.dts -> olivepi.dtb, make zimage -> zImage from kernel/olivepi_defconfig (Linux PC / GitHub Actions),
+    %% stage 2 load_dtb + load_zimage + CNTFRQ + jump to Linux written, SPL jump in main, top-level Makefile + tools/mkcard.rs (make flash)
+    %% card sectors + max sizes + load addresses: #defines in common/include/t113_regs.h (also parsed by mkcard.rs)
     %% Excalidraw rules: only box and rounded-box shapes, colors as one "style" line per node
     %% (Excalidraw ignores classDef / class), comments only after the "flowchart" line
 
     %% ---------------- LEGEND ----------------
     subgraph legend["LEGEND"]
         direction LR
-        lg_mac["grey<br/>runs on the Mac"]
+        lg_mac["grey<br/>runs on the PC"]
         lg_rom["purple<br/>Boot ROM, inside the chip,<br/>not my code"]
         lg_flow["blue<br/>program flow:<br/>start.S and main.c"]
         lg_drv["green<br/>driver file,<br/>does the hardware work"]
@@ -23,17 +23,18 @@ flowchart TD
         lg_c1["now"] -.->|"dotted arrow = planned, not written yet"| lg_c2["later"]
     end
 
-    %% ---------------- 1. MAC ----------------
+    %% ---------------- 1. PC ----------------
     subgraph mac["1. ON THE PC (Mac / Linux): build and flash"]
         direction LR
-        make["make in bootloader/<br/>builds both stages<br/>-> spl.bin + bl.bin"]
+        topmake["Makefile (repo root)<br/>make: builds bootloader + DTB (+ zImage on Linux)<br/>make flash: builds all, then runs sudo tools/mkcard"]
+        make["bootloader/Makefile<br/>builds both stages<br/>-> spl.bin + bl.bin"]
         mkboot0["tools/mkboot0.c<br/>pads to 512 bytes, writes length + checksum<br/>magic says which: eGON.BT0 = SPL, OLIVE.BL = bootloader"]
-        kmake["make in kernel/<br/>downloads Linux 6.18.66 once (checksum),<br/>olivepi.dts -> cpp -> dtc -> olivepi.dtb"]
-        kbuild["zImage: built on the Linux PC<br/>from the same Linux 6.18.66 source,<br/>config kernel/olivepi_defconfig<br/>(sunxi_defconfig + my changes), 5.6 MiB"]
-        dd["dd<br/>writes spl-boot.bin at 8 KiB,<br/>bl-boot.bin at 1 MiB,<br/>olivepi.dtb at 1.5 MiB, zImage at 2 MiB"]
-        make ==> mkboot0 ==> dd
-        kmake ==> dd
-        kbuild ==> dd
+        kmake["kernel/Makefile (make dtb)<br/>downloads Linux 6.18.66 once (sha256),<br/>olivepi.dts -> cpp -> dtc -> olivepi.dtb"]
+        kbuild["kernel/Makefile (make zimage, Linux / CI)<br/>Linux 6.18.66 + kernel/olivepi_defconfig<br/>-> zImage (5.6 MiB, kernel/zImage on Mac)"]
+        mkcard["tools/mkcard.rs (sudo tools/mkcard)<br/>reads layout from t113_regs.h, checks sizes,<br/>lists external disks, asks + y/n, unmounts,<br/>writes all 4 images (padded to 512) + syncs"]
+        topmake ==> make ==> mkboot0 ==> mkcard
+        topmake ==> kmake ==> mkcard
+        topmake ==> kbuild ==> mkcard
     end
 
     sigrok["ON THE PC: read the output<br/>logic analyzer, CH1 on PG6 + GND<br/>sigrok-cli decodes 115200 8N1 to text"]
@@ -90,7 +91,7 @@ flowchart TD
     linux("5. LINUX KERNEL: built, not run yet<br/>unpacks itself to 0x40008000,<br/>first messages over UART, earlycon,<br/>ends in the root fs panic (no root fs yet)")
 
     %% ---------------- ORDER IN TIME ----------------
-    dd -->|"writes"| card
+    mkcard -->|"writes"| card
     power ==> brom
     card -->|"read by"| brom
     brom ==> start ==> s1
@@ -121,11 +122,12 @@ flowchart TD
     b3 ==>|"jump"| linux
 
     %% ---------------- COLORS ----------------
-    %% grey, Mac
+    %% grey, PC
     style lg_mac fill:#e9ecef,stroke:#495057,color:#212529
+    style topmake fill:#e9ecef,stroke:#495057,color:#212529
     style make fill:#e9ecef,stroke:#495057,color:#212529
     style mkboot0 fill:#e9ecef,stroke:#495057,color:#212529
-    style dd fill:#e9ecef,stroke:#495057,color:#212529
+    style mkcard fill:#e9ecef,stroke:#495057,color:#212529
     style kmake fill:#e9ecef,stroke:#495057,color:#212529
     style kbuild fill:#e9ecef,stroke:#495057,color:#212529
     style sigrok fill:#e9ecef,stroke:#495057,color:#212529
