@@ -43,6 +43,8 @@ kernel/build/
 *.hex
 *.bin
 tools/mkboot0
+tools/mkcard
+kernel/zImage
 
 # Debug files
 *.dSYM/

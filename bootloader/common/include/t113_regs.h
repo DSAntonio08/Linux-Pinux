@@ -53,12 +53,15 @@
 #define DRAM_START 0x40000000u /* start of the DRAM address range */
 
 /* ---- Boot layout: my choice, NOT from the manual (docs/bootloader_plan.md section 4, docs/phase_h.md section 1) ---- */
+/* exception: CARD_SPL_SECTOR and SPL_MAX_SIZE are fixed by the chip (Boot ROM + 32 KiB SRAM A1) */
 /* where each part sits on the card, in 512-byte sectors (no partition table, written with dd) */
+#define CARD_SPL_SECTOR 16u      /* 8 KiB: stage 1 (spl-boot.bin, fixed by Boot ROM) */
 #define CARD_BL_SECTOR 2048u     /* 1 MiB: stage 2 (bl-boot.bin) */
 #define CARD_DTB_SECTOR 3072u    /* 1.5 MiB: olivepi.dtb */
 #define CARD_ZIMAGE_SECTOR 4096u /* 2 MiB: zImage */
 
 /* how big each part may be = its space on the card, up to the next part */
+#define SPL_MAX_SIZE (32u * 1024u)            /* 8 -> 40 KiB (SRAM A1, fixed by chip) */
 #define BL_MAX_SIZE (512u * 1024u)            /* 1 -> 1.5 MiB */
 #define DTB_MAX_SIZE (512u * 1024u)           /* 1.5 -> 2 MiB */
 #define ZIMAGE_MAX_SIZE (30u * 1024u * 1024u) /* 2 -> 32 MiB */
