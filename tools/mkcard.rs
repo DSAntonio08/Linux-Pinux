@@ -212,23 +212,6 @@ fn read_check_imgs(layout: &CardLayout) -> std::io::Result<BootImage> {
     Ok(image)
 }
 
-// fn find_device() -> path::Path {
-//    #[cfg[target_s = "macos"]]
-//     fn list_external_disks()
-//
-//     #[cfg(target_os = "macos")]
-//     fn list_external_diskss() { // diskutil list external physical
-//     }
-//
-//     #[cfg(target_os = "linux")]
-//     fn list_external_diskss() {
-//         // lsblk ...
-//     }
-//
-//     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-//     compile_error!("mkcard only supports macOS and Linux");
-// }
-
 fn run_cmd(program: &str, args: &[&str]) -> io::Result<String> {
     let out = std::process::Command::new(program).args(args).output()?;
     if !out.status.success() {
