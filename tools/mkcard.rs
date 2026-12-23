@@ -15,7 +15,7 @@
  *   5. unmount it (Mac: diskutil unmountDisk, Linux: umount every partition)
  *   6. write each image at sector * 512, padded with 0s to a multiple of 512 (a raw disk only takes whole sectors).
  *      Mac: /dev/rdiskN instead of /dev/diskN (raw, much faster)
- *   7. sync, so everything is really on the card before I pull it out
+ *   7. sync (Linux only; on Mac /dev/rdiskN is already unbuffered), so everything is really on the card before I pull it out
  *
  * The card has no partition table, the images sit at fixed sectors. Whatever was there before gets overwritten
  *
@@ -406,7 +406,7 @@ fn write_image(card: &mut fs::File, name: &str, data: &[u8], sector: u64) -> io:
     Ok(())
 }
 
-// same code for Mac + Linux, only the device path differs
+// same write code for Mac + Linux, only device path and sync differ
 fn write_imgs(os: Os, disk: &Disk, layout: &CardLayout, image: &BootImage) -> io::Result<()> {
     let path = device_path(os, disk);
     let mut card = fs::OpenOptions::new().write(true).open(&path).map_err(|e| {
@@ -422,7 +422,12 @@ fn write_imgs(os: Os, disk: &Disk, layout: &CardLayout, image: &BootImage) -> io
     write_image(&mut card, "DTB", &image.dtb, layout.dtb_sector)?;
     write_image(&mut card, "zImage", &image.z_image, layout.zimage_sector)?;
 
-    println!("Syncing (can take a few seconds)...");
-    card.sync_all()?;
+    match os {
+        Os::MacOs => {}
+        Os::Linux => {
+            println!("Syncing (can take a few seconds)...");
+            card.sync_all()?;
+        }
+    }
     Ok(())
 }
