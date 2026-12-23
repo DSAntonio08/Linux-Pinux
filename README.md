@@ -23,11 +23,11 @@ The OlivePi board includes:
 
 ## Current state
 
-Early development, the hardware is up and running.
+The hardware is up and running, and the full boot chain from power-on to the Linux kernel now works on the board.
 
 The OlivePi PCB has arrived and is assembled. I measured every supply voltage and they are all correct.
 
-My own SPL (Secondary Program Loader, the first code that runs after the chip's Boot ROM) now runs on the board:
+My own SPL (Secondary Program Loader, the first code that runs after the chip's Boot ROM) runs on the board:
 
 - The Boot ROM loads my image from microSD (eGON.BT0 header from `start.S`, checksum and padding from `tools/mkboot0`).
 - A UART1 driver (PG6/PG7, 115200 8N1). Tested on the board on 24 November 2026 ("Hello World" decoded on the oscilloscope). On 25 November 2026 I read the whole SPL output with a logic analyzer and `sigrok-cli`.
@@ -35,20 +35,18 @@ My own SPL (Secondary Program Loader, the first code that runs after the chip's 
 - The DRAM init (ported from awboot) finishes without errors and passes its write/read test.
 - My own microSD driver (`smhc.c` for the controller, `sd.c` for the card) reads sectors from the card. Tested at 400 kHz by reading back the SPL's own `eGON.BT0` header from sector 16. After the card setup it switches to 25 MHz, tested on the board on 24 November 2026 (same sector 16 check: "Hello World" over UART only prints after it passed). Reading several sectors in one call (`sd_read_blocks` with count > 1) works too: on 24 November 2026 it read 1024 sectors (512 KiB) of a test pattern in one call, every word correct.
 
-The first milestone, running my own code from microSD and getting a recognizable message over UART, is reached.
-
-Written and building, but not tested on the board yet:
+From there, the rest of the boot chain into Linux works on the board as well (tested on 23 December 2026):
 
 - My own second stage (the bootloader), which the SPL loads from the card into DRAM, checks (magic, length, load address, checksum) and starts.
 - The bootloader loads the device tree and the Linux kernel from the card, sets the timer frequency register (CNTFRQ) and starts Linux.
-- A Linux 6.18.66 kernel, built from the mainline source with my own configuration (`kernel/olivepi_defconfig`), and a device tree for the board (`kernel/olivepi.dts`).
+- A Linux 6.18.66 kernel, built from the mainline source with my own configuration (`kernel/olivepi_defconfig`), and a device tree for the board (`kernel/olivepi.dts`). It boots up to the root file system panic (no root file system yet).
 - My own flashing tool in Rust (`tools/mkcard.rs`, standard library only), run via `make flash` to write all four images onto the microSD card.
 
 ## Code map
 
 ![Code map: build on the PC, Boot ROM, SPL, bootloader (stage 2) and the handoff to Linux](docs/code_map.excalidraw.svg)
 
-Source: [`docs/code_map.mmd`](docs/code_map.mmd) (Mermaid, imported into Excalidraw), state 2026-12-22.
+Source: [`docs/code_map.mmd`](docs/code_map.mmd) (Mermaid, imported into Excalidraw), state 2026-12-23.
 
 ## Building
 
@@ -62,7 +60,7 @@ make flash      # builds first, then writes everything to the microSD card
 
 `make flash` runs `tools/mkcard` (Rust, `tools/mkcard.rs`). It reads the card layout from `t113_regs.h`, checks that all four images fit their slots, lists only external disks, asks which one is the card, shows it and asks again before writing. Then it unmounts the card, writes every image at its sector (padded to 512 bytes) and syncs.
 
-The boot stages are built with the Arm GNU toolchain (`arm-none-eabi-gcc`). `make` in `bootloader/` alone works too. It produces `spl/build/spl-boot.bin` (stage 1, the SPL) and `build/bl-boot.bin` (stage 2, the bootloader). `tools/mkboot0` pads both to whole 512-byte sectors and adds length and checksum. The Boot ROM reads the SPL from the microSD card at an offset of 8 KiB, and the SPL will load the bootloader from 1 MiB:
+The boot stages are built with the Arm GNU toolchain (`arm-none-eabi-gcc`). `make` in `bootloader/` alone works too. It produces `spl/build/spl-boot.bin` (stage 1, the SPL) and `build/bl-boot.bin` (stage 2, the bootloader). `tools/mkboot0` pads both to whole 512-byte sectors and adds length and checksum. The Boot ROM reads the SPL from the microSD card at an offset of 8 KiB, and the SPL loads the bootloader from 1 MiB:
 
 ```
 sudo dd if=spl/build/spl-boot.bin of=/dev/<sd-card> bs=1024 seek=8
@@ -88,8 +86,8 @@ The kernel itself (`make zimage`, Linux only) is built with a Linux ARM toolchai
 - [x] Check that the timer really runs at 24 MHz.
 - [x] Set up clocks and PLLs.
 - [x] Initialize DRAM.
-- [ ] Load the next bootloader stage from microSD.
-- [ ] Develop the bootloader until it can start Linux.
+- [x] Load the next bootloader stage from microSD.
+- [x] Develop the bootloader until it can start Linux.
 - [ ] Build a minimal user space with my own init program, shell and basic utilities.
 - [ ] Bring up USB, Ethernet and HDMI step by step.
 

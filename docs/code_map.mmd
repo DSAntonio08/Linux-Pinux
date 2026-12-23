@@ -1,9 +1,9 @@
 flowchart TD
 
     %% code_map.mmd - the whole project on one page, made for pasting into Excalidraw (Mermaid import)
-    %% state: 2026-12-22, branch main: all shared drivers incl. sd/smhc in bootloader/common, phase F + H written, board test open
+    %% state: 2026-12-23, branch main: all shared drivers incl. sd/smhc in bootloader/common, phase F + H + mkcard tested on the board
     %% phase H: kernel/olivepi.dts -> olivepi.dtb, make zimage -> zImage from kernel/olivepi_defconfig (Linux PC / GitHub Actions),
-    %% stage 2 load_dtb + load_zimage + CNTFRQ + jump to Linux written, SPL jump in main, top-level Makefile + tools/mkcard.rs (make flash)
+    %% stage 2 load_dtb + load_zimage + CNTFRQ + jump to Linux working on the board, top-level Makefile + tools/mkcard.rs (make flash)
     %% card sectors + max sizes + load addresses: #defines in common/include/t113_regs.h (also parsed by mkcard.rs)
     %% Excalidraw rules: only box and rounded-box shapes, colors as one "style" line per node
     %% (Excalidraw ignores classDef / class), comments only after the "flowchart" line
@@ -57,7 +57,7 @@ flowchart TD
             s1["step 1: UART on<br/>so the board can print text"]
             s3["step 2: DRAM on<br/>128 MB at 0x40000000"]
             s4["step 3: SD card on<br/>ready to read, 25 MHz"]
-            s5["step 4: load_bootloader()<br/>card 1 MiB -> DRAM 0x47000000,<br/>check magic, length, address, checksum,<br/>returns 0 if all OK<br/>written, not run on the board yet"]
+            s5["step 4: load_bootloader()<br/>card 1 MiB -> DRAM 0x47000000,<br/>check magic, length, address, checksum,<br/>returns 0 if all OK"]
             s6["step 5: main jumps to 0x47000000<br/>function pointer, never comes back<br/>the LED belongs to stage 2"]
             s1 ==> s3 ==> s4 ==> s5 ==> s6
         end
@@ -76,19 +76,19 @@ flowchart TD
     fail("STOP<br/>print error over UART,<br/>start.S hangs forever")
 
     %% ---------------- 4. BOOTLOADER ----------------
-    subgraph bl["4. BOOTLOADER: runs in DRAM at 0x47000000<br/>written + builds, not run on the board yet"]
+    subgraph bl["4. BOOTLOADER: my code, runs in DRAM at 0x47000000"]
         direction TB
         b1["own start.S<br/>OLIVE.BL header, stack, clear .bss, main()<br/>no CPU, clock, DRAM or SD setup, the SPL did that"]
         bm["main.c<br/>hello from DRAM, address of main<br/>LED PG13 blinks 5 times, then goes on"]
-        bdtb["load_dtb()<br/>card 1.5 MiB -> DRAM 0x47F00000,<br/>check magic D00DFEED (big endian) + size<br/>written, not run on the board yet"]
-        b2["load_zimage()<br/>card 2 MiB -> DRAM 0x42000000,<br/>check magic 0x016F2818 + size<br/>written, not run on the board yet"]
-        b3["main: CNTFRQ = 24 MHz, read back + check,<br/>jump to Linux at 0x42000000 with<br/>r0 = 0, r1 = 0xFFFFFFFF, r2 = 0x47F00000<br/>written, not run on the board yet"]
+        bdtb["load_dtb()<br/>card 1.5 MiB -> DRAM 0x47F00000,<br/>check magic D00DFEED (big endian) + size"]
+        b2["load_zimage()<br/>card 2 MiB -> DRAM 0x42000000,<br/>check magic 0x016F2818 + size"]
+        b3["main: CNTFRQ = 24 MHz, read back + check,<br/>jump to Linux at 0x42000000 with<br/>r0 = 0, r1 = 0xFFFFFFFF, r2 = 0x47F00000"]
         b1 ==> bm ==> bdtb
         bdtb ==> b2
         b2 ==> b3
     end
 
-    linux("5. LINUX KERNEL: built, not run yet<br/>unpacks itself to 0x40008000,<br/>first messages over UART, earlycon,<br/>ends in the root fs panic (no root fs yet)")
+    linux("5. LINUX KERNEL (6.18.66)<br/>unpacks itself to 0x40008000,<br/>first messages over UART, earlycon,<br/>ends in the root fs panic (no root fs yet)")
 
     %% ---------------- ORDER IN TIME ----------------
     mkcard -->|"writes"| card
