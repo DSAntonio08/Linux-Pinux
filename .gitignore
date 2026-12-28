@@ -13,6 +13,9 @@ kernel/dl/
 kernel/linux-*/
 kernel/build/
 
+# init/Makefile: the compiled init
+init/build/
+
 # Linker output
 *.ilk
 *.map
