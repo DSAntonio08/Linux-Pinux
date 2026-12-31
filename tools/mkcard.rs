@@ -1,5 +1,5 @@
 /*
- * mkcard - writes all 4 boot images onto the uSD card and copies my init onto its ext4 partition (Linux only),
+ * mkcard - writes all 4 boot images onto the uSD card and copies my init + busybox onto its ext4 partition (Linux only),
  *          so I don't have to type 4 "sudo dd" lines + mount, cp, umount by hand
  *
  * Runs on the PC (Mac / Linux), NOT on the board. Only the standard library, so rustc alone builds it (no cargo)
@@ -12,19 +12,21 @@
  *        kernel/build/olivepi.dtb            device tree
  *        kernel/build/linux/arch/arm/boot/zImage   Linux (make zimage). If it's missing: kernel/zImage, downloaded from
  *                                                  GitHub Releases (Mac)
- *      Linux: also check that init/build/init is there (the Mac doesn't build init)
+ *      Linux: also check that init/build/init and busybox/build/busybox are there (the Mac doesn't build them)
  *   3. list only external disks (Mac: diskutil list external physical, Linux: lsblk, only usb/mmc) and ask which one
  *   4. show its name + size, ask "are you sure? (y/n)": y goes on, n stops, anything else asks again
  *   5. unmount it (Mac: diskutil unmountDisk, Linux: umount every partition)
  *   6. write each image at sector * 512, padded with 0s to a multiple of 512 (a raw disk only takes whole sectors).
  *      Mac: /dev/rdiskN instead of /dev/diskN (raw, much faster)
  *   7. sync (Linux only; on Mac /dev/rdiskN is already unbuffered), so everything is really on the card before I pull it out
- *   8. copy init (Linux only, macOS can't mount ext4): find the ext4 partition with the label olivepi, mount it on
- *      /mnt/olivepi, create /dev /proc /sys /tmp /sbin if they're missing, copy init to /sbin/init, unmount.
+ *   8. fill the root file system (Linux only, macOS can't mount ext4): find the ext4 partition with the label olivepi, mount
+ *      it on /mnt/olivepi, create /dev /proc /sys /tmp /sbin /bin if they're missing, copy init to /sbin/init and busybox to
+ *      /bin/busybox, make the links /bin/sh, /bin/ls, ... -> busybox, unmount.
  *      No such partition: print a note and skip it, it never creates or formats one
  *
  * The card: partition table (MBR, never GPT) in sector 0, the images at fixed sectors from 8 KiB on, the ext4 partition
- * (root file system) from 32 MiB on. Only the images + /sbin/init get overwritten, the table and all other files stay
+ * (root file system) from 32 MiB on. Only the images, /sbin/init, /bin/busybox and its links get overwritten,
+ * the table and all other files stay
  *
  * Usage: make flash (builds everything first), or sudo tools/mkcard from the repo root (the paths above are relative to it)
  *
@@ -38,6 +40,7 @@ use std::os::unix::fs::PermissionsExt; // needed for from_mode
 use std::path;
 
 const INIT: &str = "init/build/init";
+const BUSY: &str = "busybox/build/busybox";
 const MOUNT_DIR: &str = "/mnt/olivepi";
 
 #[derive(Debug)]
@@ -83,7 +86,7 @@ fn main() {
 fn run() -> io::Result<()> {
     let os = current_os();
     if let Os::Linux = os {
-        read_check_init()?;
+        read_check_rootfs()?;
     }
     let layout = get_card_layout();
     let image = read_check_imgs(&layout)?;
@@ -93,15 +96,16 @@ fn run() -> io::Result<()> {
     umount_disk(os, &disk)?;
     write_imgs(os, &disk, &layout, &image)?;
     if let Os::Linux = os {
-        install_init(&disk)?;
+        install_rootfs(&disk)?;
     }
     println!("Done, you can pull out the card");
 
     Ok(())
 }
 
-fn read_check_init() -> io::Result<()> {
+fn read_check_rootfs() -> io::Result<()> {
     ensure_non_empty_file(path::Path::new(INIT))?;
+    ensure_non_empty_file(path::Path::new(BUSY))?;
     Ok(())
 }
 
@@ -122,29 +126,40 @@ fn find_part(disk: &Disk) -> io::Result<Option<String>> {
     Ok(None)
 }
 
-fn copy_init(dir: &str) -> io::Result<()> {
-    for (name, mode) in [("dev", 0o755), ("proc", 0o755), ("sys", 0o755), ("sbin", 0o755), ("tmp", 0o1777)] {
+fn copy_rootfs(dir: &str) -> io::Result<()> {
+    for (name, mode) in [("dev", 0o755), ("proc", 0o755), ("sys", 0o755), ("sbin", 0o755), ("tmp", 0o1777), ("bin", 0o755)] {
         let path = format!("{dir}/{name}");
         fs::create_dir_all(&path)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
     }
 
-    let target_path = format!("{dir}/sbin/init");
-    fs::copy(INIT, &target_path)?;
-    fs::set_permissions(&target_path, fs::Permissions::from_mode(0o755))?;
+    let target_path_init = format!("{dir}/sbin/init");
+    fs::copy(INIT, &target_path_init)?;
+    fs::set_permissions(&target_path_init, fs::Permissions::from_mode(0o755))?;
+
+    let target_path_busy = format!("{dir}/bin/busybox");
+    fs::copy(BUSY, &target_path_busy)?;
+    fs::set_permissions(&target_path_busy, fs::Permissions::from_mode(0o755))?;
+
+    // symlink - a tiny file that js says "the real file is over there"
+    for name in ["sh", "ls", "cat", "ps", "dmesg", "mount"] {
+        let link = format!("{dir}/bin/{name}");
+        let _ = fs::remove_file(&link);
+        std::os::unix::fs::symlink("busybox", &link)?;
+    }
 
     Ok(())
 }
 
-fn install_init(disk: &Disk) -> io::Result<()> {
+fn install_rootfs(disk: &Disk) -> io::Result<()> {
     let Some(part) = find_part(disk)? else {
-        println!("No ext4 partition \"olivepi\" on {}, init not copied", disk.dev);
+        println!("No ext4 partition \"olivepi\" on {}, init + busybox not copied", disk.dev);
         return Ok(());
     };
 
     fs::create_dir_all(MOUNT_DIR)?;
     run_cmd("mount", &[&part, MOUNT_DIR])?;
-    let copied = copy_init(MOUNT_DIR); // no ? here, so umount always runs
+    let copied = copy_rootfs(MOUNT_DIR); // no ? here, so umount always runs
     run_cmd("umount", &[MOUNT_DIR])?;
     copied
 }
@@ -396,7 +411,7 @@ fn select_disk(mut disks: Vec<Disk>) -> io::Result<Disk> {
 fn confirm_disk_selection(disk: &Disk) -> io::Result<()> {
     println!();
     println!("Selected: {} ({}, {})", disk.dev, disk.name, disk.size);
-    println!("WARNING: the boot images on {} (8 KiB to 32 MiB) and /sbin/init will be overwritten!", disk.dev);
+    println!("WARNING: the boot images on {} (8 KiB to 32 MiB), /sbin/init and busybox in /bin will be overwritten!", disk.dev);
 
     loop {
         print!("Are you sure? (y/n): ");

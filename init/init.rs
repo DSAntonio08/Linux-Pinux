@@ -14,12 +14,13 @@
  *   5. never exit: if PID 1 exits, the kernel panics
  * Later: /dev/pts (for st + dwm), hostname, network, clean shutdown
  *
- * State now: 1 and 5 are done.
+ * State now: 1, 2 and 5 are done, 3 only as a test.
  *   - mounts /proc, /sys and /tmp with musl's mount(), Rust's standard library has no function for it. If a mount fails, init
  *     prints the error and goes on
- *   - copies /proc/mounts to /mounts.txt and writes "Hello, World!" into /hello.txt (proof that the mounts worked and that init
- *     ran, readable on the PC without the UART)
- *   - then prints "Hello, World!" every second. stdout is /dev/console, and that's UART1 (console=ttyS1 in the bootargs)
+ *   - copies /proc/mounts to /mounts.txt (proof that the mounts worked, readable on the PC without the UART)
+ *   - starts /bin/sh (a link to busybox) with PATH and HOME set, for one command: ls /proc > /shell.txt. Waits until it ends
+ *   - then sleeps in an endless loop
+ * println! goes to /dev/console, and that's UART1 (console=ttyS1 in the bootargs)
  *
  */
 use std::ffi::{c_char, c_int, c_ulong, c_void, CStr};
@@ -54,13 +55,20 @@ fn main() {
         Err(e) => println!("reading /proc/mounts failed: {e}"),
     }
 
-    if let Err(e) = write_to_txt("/hello.txt", "Hello, World!\n") {
-        println!("writing hello.txt failed: {e}");
+    // start the shell
+    match std::process::Command::new("/bin/sh")
+        .args(["-c", "ls /proc > /shell.txt; busybox sync"])
+        .env("PATH", "/bin:/sbin")
+        .env("HOME", "/")
+        .status()
+    {
+        Ok(status) => println!("shell ended: {status}"),
+        Err(e) => println!("starting the shell failed: {e}"),
     }
 
+    // important - PID 1 cannot exit otherwise - Kernel Panic
     loop {
         thread::sleep(wait_time);
-        println!("Hello, World!");
     }
 }
 

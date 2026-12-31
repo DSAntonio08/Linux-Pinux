@@ -16,6 +16,11 @@ kernel/build/
 # init/Makefile: the compiled init
 init/build/
 
+# busybox/Makefile: busybox download, unpacked source, the compiled busybox
+busybox/dl/
+busybox/busybox-*/
+busybox/build/
+
 # Linker output
 *.ilk
 *.map
