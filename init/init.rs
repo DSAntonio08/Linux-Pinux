@@ -14,16 +14,45 @@
  *   5. never exit: if PID 1 exits, the kernel panics
  * Later: /dev/pts (for st + dwm), hostname, network, clean shutdown
  *
- * State now: writes "Hello, World!" into /hello.txt once (proof that it ran, readable on the PC without the UART), then prints
- * it every second. stdout is /dev/console, and that's UART1 (console=ttyS1 in the bootargs)
+ * State now: 1 and 5 are done.
+ *   - mounts /proc, /sys and /tmp with musl's mount(), Rust's standard library has no function for it. If a mount fails, init
+ *     prints the error and goes on
+ *   - copies /proc/mounts to /mounts.txt and writes "Hello, World!" into /hello.txt (proof that the mounts worked and that init
+ *     ran, readable on the PC without the UART)
+ *   - then prints "Hello, World!" every second. stdout is /dev/console, and that's UART1 (console=ttyS1 in the bootargs)
  *
  */
+use std::ffi::{c_char, c_int, c_ulong, c_void, CStr};
 use std::fs::File;
-use std::io::Write;
+use std::io::{self, Write};
 use std::{thread, time};
+
+unsafe extern "C" {
+    fn mount(source: *const c_char, target: *const c_char, fstype: *const c_char, flags: c_ulong, data: *const c_void) -> c_int;
+}
 
 fn main() {
     let wait_time = time::Duration::from_secs(1);
+
+    if let Err(e) = mount_fs(c"proc", c"/proc") {
+        println!("mounting /proc failed: {e}");
+    }
+    if let Err(e) = mount_fs(c"sysfs", c"/sys") {
+        println!("mounting /sys failed: {e}");
+    }
+    if let Err(e) = mount_fs(c"tmpfs", c"/tmp") {
+        println!("mounting /tmp failed: {e}");
+    }
+
+    // proof that the mounts really succeeded
+    match std::fs::read_to_string("/proc/mounts") {
+        Ok(text) => {
+            if let Err(e) = write_to_txt("/mounts.txt", &text) {
+                println!("writing mounts.txt failed: {e}");
+            }
+        }
+        Err(e) => println!("reading /proc/mounts failed: {e}"),
+    }
 
     if let Err(e) = write_to_txt("/hello.txt", "Hello, World!\n") {
         println!("writing hello.txt failed: {e}");
@@ -39,4 +68,13 @@ fn write_to_txt(path: &str, to_write: &str) -> std::io::Result<()> {
     let mut file = File::create(path)?;
     file.write_all(to_write.as_bytes())?;
     file.sync_all()
+}
+
+fn mount_fs(fstype: &CStr, dir: &CStr) -> io::Result<()> {
+    let ret = unsafe { mount(fstype.as_ptr(), dir.as_ptr(), fstype.as_ptr(), 0, std::ptr::null()) };
+    if ret == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
