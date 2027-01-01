@@ -1,7 +1,8 @@
 flowchart TD
 
     %% code_map.mmd - the whole project on one page, made for pasting into Excalidraw (Mermaid import)
-    %% state: 2026-12-23, branch main: all shared drivers incl. sd/smhc in bootloader/common, phase F + H + mkcard tested on the board
+    %% state: 2027-01-01, branch wip/init: phase F + H + mkcard tested on the board, own init mounts /proc, /sys, /tmp, keeps busybox's shell
+    %% running, collects dead processes, sets the hostname and shuts down cleanly, mkcard also copies init + busybox onto the partition (Linux only)
     %% phase H: kernel/olivepi.dts -> olivepi.dtb, make zimage -> zImage from kernel/olivepi_defconfig (Linux PC / GitHub Actions),
     %% stage 2 load_dtb + load_zimage + CNTFRQ + jump to Linux working on the board, top-level Makefile + tools/mkcard.rs (make flash)
     %% card sectors + max sizes + load addresses: #defines in common/include/t113_regs.h (also parsed by mkcard.rs)
@@ -26,20 +27,24 @@ flowchart TD
     %% ---------------- 1. PC ----------------
     subgraph mac["1. ON THE PC (Mac / Linux): build and flash"]
         direction LR
-        topmake["Makefile (repo root)<br/>make: builds bootloader + DTB (+ zImage on Linux)<br/>make flash: builds all, then runs sudo tools/mkcard"]
+        topmake["Makefile (repo root)<br/>make: builds bootloader + DTB (+ init + zImage on Linux)<br/>make flash: builds all (+ busybox on Linux), then runs sudo tools/mkcard"]
         make["bootloader/Makefile<br/>builds both stages<br/>-> spl.bin + bl.bin"]
         mkboot0["tools/mkboot0.c<br/>pads to 512 bytes, writes length + checksum<br/>magic says which: eGON.BT0 = SPL, OLIVE.BL = bootloader"]
         kmake["kernel/Makefile (make dtb)<br/>downloads Linux 6.18.66 once (sha256),<br/>olivepi.dts -> cpp -> dtc -> olivepi.dtb"]
         kbuild["kernel/Makefile (make zimage, Linux / CI)<br/>Linux 6.18.66 + kernel/olivepi_defconfig<br/>-> zImage (5.6 MiB, kernel/zImage on Mac)"]
-        mkcard["tools/mkcard.rs (sudo tools/mkcard)<br/>reads layout from t113_regs.h, checks sizes,<br/>lists external disks, asks + y/n, unmounts,<br/>writes all 4 images (padded to 512) + syncs"]
+        mkcard["tools/mkcard.rs (sudo tools/mkcard)<br/>reads layout from t113_regs.h, checks sizes,<br/>lists external disks, asks + y/n, unmounts,<br/>writes all 4 images (padded to 512) + syncs,<br/>copies init + busybox (Linux only)"]
+        imake["init/Makefile (make init)<br/>init.rs -> rustc -> build/init<br/>static ARM program (musl, rust-lld)"]
+        bbmake["busybox/Makefile (make busy, Linux)<br/>downloads busybox 1.36.1 once (sha256)<br/>-> build/busybox, static ARM program"]
         topmake ==> make ==> mkboot0 ==> mkcard
         topmake ==> kmake ==> mkcard
         topmake ==> kbuild ==> mkcard
+        topmake ==> imake ==> mkcard
+        topmake ==> bbmake ==> mkcard
     end
 
     sigrok["ON THE PC: read the output<br/>logic analyzer, CH1 on PG6 + GND<br/>sigrok-cli decodes 115200 8N1 to text"]
 
-    card("microSD card<br/>8 KiB: SPL<br/>1 MiB: bootloader<br/>1.5 MiB: device tree (olivepi.dtb)<br/>2 MiB: Linux zImage")
+    card("microSD card<br/>8 KiB: SPL<br/>1 MiB: bootloader<br/>1.5 MiB: device tree (olivepi.dtb)<br/>2 MiB: Linux zImage<br/>32 MiB: ext4 partition, root file system<br/>with /sbin/init + /bin/busybox (MBR, never GPT)")
 
     power("POWER ON")
 
@@ -88,10 +93,16 @@ flowchart TD
         b2 ==> b3
     end
 
-    linux("5. LINUX KERNEL (6.18.66)<br/>unpacks itself to 0x40008000,<br/>first messages over UART, earlycon,<br/>ends in the root fs panic (no root fs yet)")
+    linux("5. LINUX KERNEL (6.18.66)<br/>unpacks itself to 0x40008000,<br/>first messages over UART, earlycon,<br/>mounts the ext4 partition as /<br/>(root=/dev/mmcblk0p1), starts /sbin/init")
+
+    %% ---------------- 6. INIT ----------------
+    init["6. INIT: my code, PID 1 (init/init.rs)<br/>mounts /proc, /sys, /tmp, sets the hostname,<br/>starts the shell, wait(): collects every dead process,<br/>shell ended: 1 s pause, new one. Never exits"]
+    initdown["shutdown() in init.rs<br/>end all programs, sync, / read-only,<br/>then reboot(): power off or restart"]
+    shell["SHELL: /bin/sh, a link to busybox (not my code)<br/>waits for commands on UART1"]
+    initlater["planned: network,<br/>real terminal (/dev/pts) for dwm / dwl"]
 
     %% ---------------- ORDER IN TIME ----------------
-    mkcard -->|"writes"| card
+    mkcard -->|"writes the 4 images, init + busybox"| card
     power ==> brom
     card -->|"read by"| brom
     brom ==> start ==> s1
@@ -120,6 +131,10 @@ flowchart TD
 
     %% ---------------- TO LINUX ----------------
     b3 ==>|"jump"| linux
+    linux ==>|"starts"| init
+    init ==>|"starts, again after it ended"| shell
+    init ==>|"SIGUSR2 = poweroff, SIGTERM = reboot"| initdown
+    init -.-> initlater
 
     %% ---------------- COLORS ----------------
     %% grey, PC
@@ -130,6 +145,8 @@ flowchart TD
     style mkcard fill:#e9ecef,stroke:#495057,color:#212529
     style kmake fill:#e9ecef,stroke:#495057,color:#212529
     style kbuild fill:#e9ecef,stroke:#495057,color:#212529
+    style imake fill:#e9ecef,stroke:#495057,color:#212529
+    style bbmake fill:#e9ecef,stroke:#495057,color:#212529
     style sigrok fill:#e9ecef,stroke:#495057,color:#212529
 
     %% purple, Boot ROM
@@ -149,6 +166,8 @@ flowchart TD
     style bdtb fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
     style b2 fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
     style b3 fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
+    style init fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
+    style initdown fill:#d0ebff,stroke:#1971c2,color:#0b3d6b
 
     %% green, drivers
     style lg_drv fill:#d3f9d8,stroke:#2f9e44,color:#14431f
@@ -165,6 +184,7 @@ flowchart TD
 
     %% dashed, planned
     style lg_plan fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
+    style initlater fill:#ffffff,stroke:#868e96,stroke-dasharray:5 5,color:#495057
     style linux fill:#ffffff,stroke:#343a40,color:#212529
 
     %% red, error
@@ -172,6 +192,7 @@ flowchart TD
     style fail fill:#ffe3e3,stroke:#e03131,color:#6b1010
 
     %% white, plain
+    style shell fill:#ffffff,stroke:#343a40,color:#212529
     style power fill:#ffffff,stroke:#343a40,color:#212529
     style lg_a1 fill:#ffffff,stroke:#343a40,color:#212529
     style lg_a2 fill:#ffffff,stroke:#343a40,color:#212529
