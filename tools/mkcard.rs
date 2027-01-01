@@ -142,7 +142,7 @@ fn copy_rootfs(dir: &str) -> io::Result<()> {
     fs::set_permissions(&target_path_busy, fs::Permissions::from_mode(0o755))?;
 
     // symlink - a tiny file that js says "the real file is over there"
-    for name in ["sh", "ls", "cat", "ps", "dmesg", "mount"] {
+    for name in ["sh", "ls", "cat", "ps", "dmesg", "mount", "poweroff", "reboot", "hostname"] {
         let link = format!("{dir}/bin/{name}");
         let _ = fs::remove_file(&link);
         std::os::unix::fs::symlink("busybox", &link)?;

@@ -32,6 +32,7 @@
  *   - emac: the Ethernet MAC inside the chip, switched on. RMII to the PHY on PE0-PE9 (rmii_pe_pins, defined in the dtsi)
  *   - mdio: the PHY chip on the board (LAN8720A), address 0. Its driver is CONFIG_SMSC_PHY in olivepi_defconfig.
  *     Not working yet: the PHY on the board doesn't run (hardware)
+ *   - wdt: the watchdog inside the chip, switched on. Linux needs it to restart the board
  *
  * Not described yet (later, one at a time): LED PG13, USB, HDMI, SPI-NOR
  */
@@ -104,4 +105,9 @@
                 compatible = "ethernet-phy-ieee802.3-c22";
                 reg = <0>;
         };
+};
+
+// watchdog: Linux needs it to restart the board
+&wdt {
+        status = "okay";
 };
