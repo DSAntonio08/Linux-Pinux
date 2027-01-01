@@ -1,0 +1,51 @@
+# initramfs.list - what goes into the initramfs, the small root file system packed into the zImage
+#
+# The kernel build (usr/gen_init_cpio) reads this list and makes an archive out of it. At boot Linux unpacks it into RAM
+# and starts /init as PID 1. Needs CONFIG_INITRAMFS_SOURCE in kernel/olivepi_defconfig to point to this file
+#
+# One line per entry:
+#   dir  <name> <mode> <uid> <gid>                             folder
+#   nod  <name> <mode> <uid> <gid> <c or b> <major> <minor>    device file (c = character, b = block)
+#   file <name on the board> <path on the PC> <mode> <uid> <gid>
+#
+# mode = the permissions, 4 digits, e.g. 0755:
+#   0   special bits (0 = none, 1 = sticky bit, for /tmp: everyone can only delete their own files)
+#   7   owner
+#   5   group
+#   5   everyone else
+# The last 3 digits: 4 = read, 2 = write, 1 = execute, added up. So 7 = 4+2+1 = everything, 5 = 4+1 = read + execute
+#
+# 0 0 after the mode = user ID and group ID. 0 is always root, so it belongs to user root in group root
+#
+# Device files: major = which driver, minor = which device of that driver
+#   c 5 1   /dev/console   stdin, stdout + stderr of init (on my board UART1, ttyS1)
+#   c 1 3   /dev/null      throws away everything written to it
+#
+# Folders in this list. Only empty mount points, init has to mount the kernel's file systems on them (type in brackets):
+#   /dev    devices: reading or writing talks to a driver, e.g. /dev/ttyS1 = UART1 (devtmpfs)
+#           devtmpfs brings its own console + null, the nod lines are only for the time before it's mounted
+#   /proc   processes + kernel info, e.g. /proc/1/ = init, /proc/cmdline = the bootargs (proc)
+#   /sys    the hardware as the kernel sees it, by bus, driver and type, e.g. /sys/class/leds/ (sysfs)
+#   /tmp    temporary files of any program, gone after a reboot (tmpfs, optional: the initramfs is already in RAM)
+#
+# Other usual folders, not needed yet:
+#   /bin, /sbin     programs (sbin = for the admin), /bin comes with the shell
+#   /etc            config files
+#   /lib            shared libraries, not needed as long as everything is static
+#   /root, /home    home folders of root / of normal users
+#   /run            info about running services since boot
+#   /usr            most installed programs + libraries
+#   /var            data that changes, e.g. logs
+
+# directories
+dir dev/  0755 0 0
+dir proc/ 0755 0 0
+dir sys/  0755 0 0
+dir tmp/  1777 0 0
+
+# device files
+nod /dev/console 0600 0 0 c 5 1
+nod /dev/null 0666 0 0 c 1 3
+
+# programs
+file /init ../../../init/build/init 0755 0 0

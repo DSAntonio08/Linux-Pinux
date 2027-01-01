@@ -12,17 +12,29 @@
  *   - model + compatible: board name, then the chip
  *   - memory: 128 MiB DDR3 at 0x40000000. Normally U-Boot fills this node in at boot, my bootloader doesn't,
  *     so it has to be here. reg = <start size>, one number each (#address-cells = #size-cells = 1 in the dtsi)
- *   - aliases: serial1 = uart1, so Linux calls it ttyS1 no matter in which order it finds the UARTs
+ *   - aliases: serial1 = uart1, so Linux calls it ttyS1 no matter in which order it finds the UARTs.
+ *     mmc0 = mmc0, so the uSD card is always mmcblk0
  *   - chosen: where Linux prints (stdout-path) and the kernel arguments (bootargs):
  *       console=ttyS1,115200                    normal console on UART1, once its driver is loaded
  *       earlycon=uart8250,mmio32,0x02500400     prints from the very first moment, straight into the UART registers:
  *                                               8250/16550 register layout (same as uart.c), 32-bit access,
  *                                               UART1_BASE from t113_regs.h. Without it an early crash prints nothing
+ *       root=/dev/mmcblk0p1                     the root file system: uSD card (mmcblk0), partition 1 (p1), ext4
+ *       rootwait                                wait until the card is detected, that happens in the background
+ *       rw                                      mount it with reading + writing, not read only
+ *   - reg_vcc3v3: the 3.3 V supply of the uSD card, always on (regulator-fixed). Linux refuses the card if it doesn't
+ *     know its voltage
  *   - dcxo: the 24 MHz crystal (HOSC). The dtsi leaves the frequency empty because it depends on the board
  *   - uart1: PG6 (TX) / PG7 (RX) on their UART function (uart1_pg6_pins, defined in the dtsi), and switched on
  *     (the dtsi has it "disabled")
+ *   - mmc0: the SD controller (SMHC0, same one as in smhc.c) on PF0-PF5, switched on. bus-width 1 = one data line like
+ *     my bootloader (4 is faster, later). broken-cd = no card detect pin, disable-wp = microSD has no write protect switch
+ *   - emac: the Ethernet MAC inside the chip, switched on. RMII to the PHY on PE0-PE9 (rmii_pe_pins, defined in the dtsi)
+ *   - mdio: the PHY chip on the board (LAN8720A), address 0. Its driver is CONFIG_SMSC_PHY in olivepi_defconfig.
+ *     Not working yet: the PHY on the board doesn't run (hardware)
+ *   - wdt: the watchdog inside the chip, switched on. Linux needs it to restart the board
  *
- * Not described yet (later, one at a time): microSD (mmc0), LED PG13, USB, Ethernet, HDMI, SPI-NOR
+ * Not described yet (later, one at a time): LED PG13, USB, HDMI, SPI-NOR
  */
 
 /dts-v1/;
@@ -40,12 +52,21 @@
 
 	aliases {
 		serial1 = &uart1;
+    mmc0 = &mmc0;
 	};
 
 	chosen {
 		stdout-path = "serial1:115200n8";
-		bootargs = "console=ttyS1,115200 earlycon=uart8250,mmio32,0x02500400";
+		bootargs = "console=ttyS1,115200 earlycon=uart8250,mmio32,0x02500400 root=/dev/mmcblk0p1 rootwait rw";
 	};
+  // Linux want's to know which supply-voltage the SD-Card gets
+  // otherwise it refuses to use it.
+  reg_vcc3v3: vcc3v3 {
+    compatible = "regulator-fixed";
+    regulator-name = "vcc-3v3";
+    regulator-min-microvolt = <3300000>;
+    regulator-max-microvolt = <3300000>;
+  };
 };
 
 &dcxo {
@@ -56,4 +77,37 @@
 	pinctrl-names = "default";
 	pinctrl-0 = <&uart1_pg6_pins>;
 	status = "okay";
+};
+
+&mmc0 {
+        pinctrl-names = "default";
+        pinctrl-0 = <&mmc0_pins>;
+        vmmc-supply = <&reg_vcc3v3>;
+        bus-width = <1>;
+        broken-cd;
+        disable-wp;
+        status = "okay";
+};
+
+// switches MAC on and says which Pins/PHY r used
+&emac {
+        pinctrl-names = "default";
+        pinctrl-0 = <&rmii_pe_pins>;
+        phy-mode = "rmii";
+        phy-handle = <&lan8720a>;
+        phy-supply = <&reg_vcc3v3>;
+        status = "okay";
+};
+
+// describes the PHY (physical Layer)
+&mdio {
+        lan8720a: ethernet-phy@0 {
+                compatible = "ethernet-phy-ieee802.3-c22";
+                reg = <0>;
+        };
+};
+
+// watchdog: Linux needs it to restart the board
+&wdt {
+        status = "okay";
 };

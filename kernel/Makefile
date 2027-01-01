@@ -1,23 +1,25 @@
-# Makefile - builds the OlivePi device tree blob: olivepi.dts -> build/olivepi.dtb
+# Makefile - builds the OlivePi device tree blob (olivepi.dts -> build/olivepi.dtb) and, on Linux, the kernel (make zimage)
 #
 # olivepi.dts #includes the kernel's T113 files, so the first make downloads the kernel source (version + checksum below):
 #   dl/linux-<version>.tar.xz   download from kernel.org, checked against LINUX_SHA256 (from kernel.org's sha256sums.asc)
-#   linux-<version>/            only the 4 folders the DTS needs, not the whole kernel
+#   linux-<version>/            only the 4 folders the DTS needs, not the whole kernel. make zimage unpacks all of it
 #                               (the full tree breaks on macOS: some file names differ only in upper/lower case)
 #   build/olivepi.dtb           the result
-# All three are in .gitignore. Every step only runs if its result is missing, so after the first make it only compiles.
+#   build/linux/arch/arm/boot/zImage   the kernel (make zimage)
+# All of them are in .gitignore. Every step only runs if its result is missing, so after the first make it only compiles.
 #
 # Two steps per build: arm-none-eabi-cpp resolves the #includes and #defines (dtc can't), dtc turns the text into the blob
 #
 # make            build/olivepi.dtb (downloads + unpacks first if needed)
+# make zimage     the kernel, Linux only (downloads + unpacks the full source first if needed)
 # make clean      deletes build/
 # make distclean  also deletes the download and the unpacked source (like a fresh clone)
 #
 # Flash: sudo dd if=build/olivepi.dtb of=/dev/<sd-card> bs=1024 seek=1536   (1.5 MiB, stage 2 loads it to 0x47F00000)
 # Needs: curl, sha256sum, tar, dtc (Mac: brew install dtc, Gentoo: emerge sys-apps/dtc), arm-none-eabi-cpp (comes with the Arm GNU toolchain)
 # The kernel (zImage) must be built from the SAME version, the DTB and the kernel belong together.
-# The kernel itself is NOT built by this Makefile: its config is olivepi_defconfig (sunxi_defconfig + my changes, saved with
-# savedefconfig), the zImage is built by hand on Linux only (macOS can't unpack the full tree), steps in docs/phase_h.md section 6
+# make zimage builds it with olivepi_defconfig (sunxi_defconfig + my changes), on Linux only (macOS can't unpack the full
+# tree). Needs an ARM Linux gcc, found automatically or set with KERNEL_CROSS=...
 # Flash: sudo dd if=build/linux/arch/arm/boot/zImage of=/dev/<sd-card> bs=1024 seek=2048   (2 MiB, stage 2 loads it to 0x42000000)
 #
 # How a rule works:
