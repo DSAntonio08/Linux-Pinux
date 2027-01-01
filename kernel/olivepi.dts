@@ -29,8 +29,11 @@
  *     (the dtsi has it "disabled")
  *   - mmc0: the SD controller (SMHC0, same one as in smhc.c) on PF0-PF5, switched on. bus-width 1 = one data line like
  *     my bootloader (4 is faster, later). broken-cd = no card detect pin, disable-wp = microSD has no write protect switch
+ *   - emac: the Ethernet MAC inside the chip, switched on. RMII to the PHY on PE0-PE9 (rmii_pe_pins, defined in the dtsi)
+ *   - mdio: the PHY chip on the board (LAN8720A), address 0. Its driver is CONFIG_SMSC_PHY in olivepi_defconfig.
+ *     Not working yet: the PHY on the board doesn't run (hardware)
  *
- * Not described yet (later, one at a time): LED PG13, USB, Ethernet, HDMI, SPI-NOR
+ * Not described yet (later, one at a time): LED PG13, USB, HDMI, SPI-NOR
  */
 
 /dts-v1/;
@@ -83,4 +86,22 @@
         broken-cd;
         disable-wp;
         status = "okay";
+};
+
+// switches MAC on and says which Pins/PHY r used
+&emac {
+        pinctrl-names = "default";
+        pinctrl-0 = <&rmii_pe_pins>;
+        phy-mode = "rmii";
+        phy-handle = <&lan8720a>;
+        phy-supply = <&reg_vcc3v3>;
+        status = "okay";
+};
+
+// describes the PHY (physical Layer)
+&mdio {
+        lan8720a: ethernet-phy@0 {
+                compatible = "ethernet-phy-ieee802.3-c22";
+                reg = <0>;
+        };
 };
